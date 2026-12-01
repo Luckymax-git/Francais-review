@@ -5,6 +5,7 @@
  */
 import { el, icon, toast } from './ui.js';
 import { getAuthHeaders, getConnectionConfig, resolveApiUrl } from './api.js';
+import { captureClientError } from './error-log.js';
 
 export const RATE_OPTIONS = [
   { value: 0.65, label: '0.65x', title: '0.65x 精听' },
@@ -14,11 +15,32 @@ export const RATE_OPTIONS = [
 ];
 
 const RATE_STORAGE_KEY = 'fr_tts_rate';
+const MAX_AUDIO_BLOB_CACHE = 60;
+const RETRYABLE_TTS_STATUSES = new Set([500, 502, 503, 504]);
+const audioBlobCache = new Map();
 let activeAudio = null;
 let activeObjectUrl = null;
 let playSeq = 0;
 let primaryHandler = null;
 let keyBound = false;
+
+function getCachedAudioBlob(cacheKey) {
+  if (!audioBlobCache.has(cacheKey)) return null;
+  const blob = audioBlobCache.get(cacheKey);
+  audioBlobCache.delete(cacheKey);
+  audioBlobCache.set(cacheKey, blob);
+  return blob;
+}
+
+function setCachedAudioBlob(cacheKey, blob) {
+  if (!blob) return;
+  if (audioBlobCache.has(cacheKey)) audioBlobCache.delete(cacheKey);
+  audioBlobCache.set(cacheKey, blob);
+  while (audioBlobCache.size > MAX_AUDIO_BLOB_CACHE) {
+    const oldest = audioBlobCache.keys().next().value;
+    audioBlobCache.delete(oldest);
+  }
+}
 
 export function normalizeRate(raw) {
   const n = Number(raw);
@@ -116,6 +138,63 @@ function bindGlobalKeys() {
   });
 }
 
+export async function fetchAudioBlobWithRetry(
+  srcUrl,
+  {
+    headers = {},
+    fetchImpl = globalThis.fetch,
+    maxAttempts = 3,
+    retryDelaysMs = [700, 1800],
+    shouldAbort = () => false,
+  } = {},
+) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    if (shouldAbort()) {
+      throw Object.assign(new Error('tts_aborted'), { aborted: true, attempts: attempt - 1 });
+    }
+    try {
+      const res = await fetchImpl(srcUrl, { headers });
+      if (!res.ok) {
+        const err = Object.assign(new Error(`tts_http_${res.status}`), {
+          status: res.status,
+          attempts: attempt,
+        });
+        if (!RETRYABLE_TTS_STATUSES.has(res.status) || attempt >= maxAttempts) {
+          throw err;
+        }
+        lastError = err;
+      } else {
+        const blob = await res.blob();
+        return blob;
+      }
+    } catch (error) {
+      if (error?.aborted || error?.name === 'AbortError' || shouldAbort()) {
+        throw Object.assign(error instanceof Error ? error : new Error('tts_aborted'), {
+          aborted: true,
+          attempts: attempt,
+        });
+      }
+      if (error?.status && !RETRYABLE_TTS_STATUSES.has(error.status)) {
+        error.attempts = attempt;
+        throw error;
+      }
+      lastError = error instanceof Error ? error : new Error(String(error || 'tts_fetch_failed'));
+      lastError.attempts = attempt;
+      if (attempt >= maxAttempts) {
+        throw lastError;
+      }
+    }
+
+    const delay = retryDelaysMs[attempt - 1] ?? retryDelaysMs[retryDelaysMs.length - 1] ?? 700;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    if (shouldAbort()) {
+      throw Object.assign(new Error('tts_aborted'), { aborted: true, attempts: attempt });
+    }
+  }
+  throw lastError || Object.assign(new Error('tts_fetch_failed'), { attempts: maxAttempts });
+}
+
 export async function playFrench({ text, hAspire = false, voice = 'denise', rate = 1, scope = null, onState = null } = {}) {
   if (!text || typeof Audio === 'undefined') return;
   stopActiveAudio();
@@ -128,19 +207,39 @@ export async function playFrench({ text, hAspire = false, voice = 'denise', rate
   onState?.('loading');
 
   if (useFetchBlob && typeof fetch === 'function') {
-    try {
-      const res = await fetch(srcUrl, { headers: getAuthHeaders() });
-      if (!res.ok) throw new Error(`tts_http_${res.status}`);
-      const blob = await res.blob();
-      if (seqToken !== playSeq) return;
-      activeObjectUrl = URL.createObjectURL(blob);
+    const cachedBlob = getCachedAudioBlob(rawUrl);
+    if (cachedBlob) {
+      activeObjectUrl = URL.createObjectURL(cachedBlob);
       srcUrl = activeObjectUrl;
-    } catch {
-      if (seqToken === playSeq) {
-        onState?.('error');
-        toast('语音加载失败，请检查云端连接或访问口令', { type: 'err', timeout: 2500 });
+    } else {
+      try {
+        const blob = await fetchAudioBlobWithRetry(srcUrl, {
+          headers: getAuthHeaders(),
+          shouldAbort: () => seqToken !== playSeq,
+        });
+        if (seqToken !== playSeq) return;
+        setCachedAudioBlob(rawUrl, blob);
+        activeObjectUrl = URL.createObjectURL(blob);
+        srcUrl = activeObjectUrl;
+      } catch (err) {
+        if (seqToken === playSeq && !err?.aborted) {
+          onState?.('error');
+          captureClientError('audio', err?.message || '语音加载失败', {
+            stage: 'fetch_blob',
+            status: err?.status ?? 0,
+            error_name: err?.name || 'Error',
+            error_message: err?.message || '',
+            attempts: err?.attempts ?? 1,
+            voice,
+            tier: tierForRate(rate),
+            scope: scope || 'auto',
+            text_len: String(text || '').length,
+            online: typeof navigator !== 'undefined' ? navigator.onLine : null,
+          });
+          toast('语音加载失败，请检查云端连接或访问口令', { type: 'err', timeout: 2500 });
+        }
+        return;
       }
-      return;
     }
   }
 
@@ -163,8 +262,16 @@ export async function playFrench({ text, hAspire = false, voice = 'denise', rate
   });
   audio.addEventListener('error', () => {
     if (activeAudio === audio) {
+      const mediaCode = audio.error?.code ?? null;
       stopActiveAudio();
       onState?.('error');
+      captureClientError('audio', '音频元素解码或播放失败', {
+        stage: 'element_error',
+        media_code: mediaCode,
+        voice,
+        tier: tierForRate(rate),
+        scope: scope || 'auto',
+      });
       toast('语音加载失败，请检查服务或网络', { type: 'err', timeout: 2500 });
     }
   });

@@ -19,6 +19,7 @@ import { createRouter } from '../server/api.mjs';
 import { auditFileList } from '../../scripts/git-preflight.mjs';
 import { buildWebBundle } from '../../scripts/build-web-bundle.mjs';
 import { compareSemver } from '../public/js/mobile-bridge.js';
+import { fetchAudioBlobWithRetry } from '../public/js/audio.js';
 import {
   captureClientError, clearClientErrorLogs, formatDiagnosticReport, getClientErrorLogs, redactSensitive,
 } from '../public/js/error-log.js';
@@ -481,4 +482,46 @@ test('error-log.js：localStorage 环缓冲捕获、脱敏、诊断报告格式�
     if (origStorage === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = origStorage;
   }
+});
+
+test('audio.js fetchAudioBlobWithRetry：对 502/网络波动自动重试，对 401 立即失败', async () => {
+  // 1. 瞬时 502 后第 2 次成功
+  let calls1 = 0;
+  const blob1 = await fetchAudioBlobWithRetry('https://example.com/tts?1', {
+    retryDelaysMs: [5, 5],
+    fetchImpl: async () => {
+      calls1 += 1;
+      if (calls1 === 1) return { ok: false, status: 502 };
+      return { ok: true, status: 200, async blob() { return { size: 128, type: 'audio/mpeg' }; } };
+    },
+  });
+  assert.equal(calls1, 2);
+  assert.equal(blob1.size, 128);
+
+  // 2. 瞬时网络中断后重试成功
+  let calls2 = 0;
+  const blob2 = await fetchAudioBlobWithRetry('https://example.com/tts?2', {
+    retryDelaysMs: [5, 5],
+    fetchImpl: async () => {
+      calls2 += 1;
+      if (calls2 === 1) throw new TypeError('Failed to fetch');
+      return { ok: true, status: 200, async blob() { return { size: 64, type: 'audio/mpeg' }; } };
+    },
+  });
+  assert.equal(calls2, 2);
+  assert.equal(blob2.size, 64);
+
+  // 3. 401 鉴权错误绝不重试，第 1 次即抛出
+  let calls3 = 0;
+  await assert.rejects(
+    () => fetchAudioBlobWithRetry('https://example.com/tts?3', {
+      retryDelaysMs: [5, 5],
+      fetchImpl: async () => {
+        calls3 += 1;
+        return { ok: false, status: 401 };
+      },
+    }),
+    (err) => err?.status === 401 && err?.attempts === 1,
+  );
+  assert.equal(calls3, 1);
 });

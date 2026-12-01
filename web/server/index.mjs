@@ -146,12 +146,16 @@ timer.unref();
 function shutdown(signal) {
   console.log(`\n收到 ${signal}，正在关闭…`);
   logger.info('server.stop', { module: 'server', message: signal });
-  try { tts.close(); } catch { /* ignore */ }
-  server.close(() => {
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    try { tts.close(); } catch { /* ignore */ }
     try { db.close(); } catch { /* ignore */ }
     process.exit(0);
-  });
-  setTimeout(() => process.exit(0), 3000).unref();
+  };
+  server.close(cleanup);
+  setTimeout(cleanup, 3000).unref();
 }
 
 process.on('SIGINT', () => shutdown('SIGINT'));
