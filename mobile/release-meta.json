@@ -1,9 +1,9 @@
 {
   "appId": "com.francais.review",
   "appName": "法语复习",
-  "nativeVersion": "1.0.1",
-  "minNativeVersion": "1.0.1",
+  "nativeVersion": "1.0.2",
+  "minNativeVersion": "1.0.2",
   "githubRepo": "Luckymax-git/Francais-review",
   "defaultServerUrl": "https://francais-review-luckymax.fly.dev",
-  "changelog": "语音加载自动重试与缓存优化"
+  "changelog": "修复热更新 SHA-256 校验与版本清单"
 }
