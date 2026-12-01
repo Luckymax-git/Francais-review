@@ -142,6 +142,20 @@ export function buildWebBundle({
     name: f.rel,
     data: fs.readFileSync(f.full),
   }));
+  if (!entries.some((e) => e.name === 'mobile-config.json')) {
+    const mobileConfig = {
+      webVersion: version,
+      nativeVersion: mergedMeta.nativeVersion,
+      minNativeVersion: mergedMeta.minNativeVersion,
+      githubRepo: repoSlug,
+      defaultServerUrl: String(mergedMeta.defaultServerUrl || ''),
+      manifestUrl: `https://github.com/${repoSlug}/releases/latest/download/update-manifest.json`,
+    };
+    entries.push({
+      name: 'mobile-config.json',
+      data: Buffer.from(`${JSON.stringify(mobileConfig, null, 2)}\n`, 'utf8'),
+    });
+  }
   const zipBuf = createZipBuffer(entries);
   const sha256 = crypto.createHash('sha256').update(zipBuf).digest('hex');
 

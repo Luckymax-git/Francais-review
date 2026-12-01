@@ -18,7 +18,7 @@ import { createLLM } from '../server/llm.mjs';
 import { createRouter } from '../server/api.mjs';
 import { auditFileList } from '../../scripts/git-preflight.mjs';
 import { buildWebBundle } from '../../scripts/build-web-bundle.mjs';
-import { compareSemver } from '../public/js/mobile-bridge.js';
+import { applyWebHotUpdate, compareSemver } from '../public/js/mobile-bridge.js';
 import { fetchAudioBlobWithRetry } from '../public/js/audio.js';
 import {
   captureClientError, clearClientErrorLogs, formatDiagnosticReport, getClientErrorLogs, redactSensitive,
@@ -312,6 +312,7 @@ test('build-web-bundle 生成合法 ZIP 热更包与 SHA-256 清单，且 semver
     const zipBytes = fs.readFileSync(res.zipPath);
     assert.equal(zipBytes[0], 0x50); // 'P'
     assert.equal(zipBytes[1], 0x4b); // 'K'
+    assert.equal(zipBytes.includes(Buffer.from('mobile-config.json')), true, '热更 ZIP 必须包含 mobile-config.json 以便更新后识别最新 webVersion');
     const actualSha = crypto.createHash('sha256').update(zipBytes).digest('hex');
     assert.equal(res.manifest.sha256, actualSha);
     assert.equal(res.manifest.bundleUrl, 'https://github.com/demo/francais/releases/download/web-v2.11.0/web-bundle.zip');
@@ -524,4 +525,71 @@ test('audio.js fetchAudioBlobWithRetry：对 502/网络波动自动重试，对 
     (err) => err?.status === 401 && err?.attempts === 1,
   );
   assert.equal(calls3, 1);
+});
+
+test('applyWebHotUpdate：向 CapacitorUpdater.download 传递小写 64 位 SHA-256 checksum，并走云端代理 + ?token=', async () => {
+  const origWindow = globalThis.window;
+  const origDocument = globalThis.document;
+  const origStorage = globalThis.localStorage;
+  const store = new Map([
+    ['fr_server_url', 'https://francais-review-luckymax.fly.dev'],
+    ['fr_app_token', 'tok-ota-123'],
+  ]);
+  const downloadCalls = [];
+  const setCalls = [];
+
+  globalThis.localStorage = {
+    getItem(k) { return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) { store.set(k, String(v)); },
+    removeItem(k) { store.delete(k); },
+  };
+  globalThis.document = { getElementById: () => null };
+  globalThis.window = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        CapacitorUpdater: {
+          async download(opts) {
+            downloadCalls.push(opts);
+            return { id: 'bundle-2101', version: opts.version };
+          },
+          async set(opts) {
+            setCalls.push(opts);
+          },
+        },
+      },
+    },
+  };
+
+  try {
+    const fakeSha = 'A'.repeat(64);
+    const out = await applyWebHotUpdate({
+      webVersion: '2.10.1',
+      proxyBundlePath: '/api/mobile/update-bundle',
+      bundleUrl: 'https://github.com/Luckymax-git/Francais-review/releases/download/web-v2.10.1/web-bundle.zip',
+      sha256: fakeSha,
+    });
+    assert.equal(out.applied, true);
+    assert.equal(downloadCalls.length, 1);
+    assert.equal(downloadCalls[0].url, 'https://francais-review-luckymax.fly.dev/api/mobile/update-bundle?token=tok-ota-123');
+    assert.equal(downloadCalls[0].version, '2.10.1');
+    assert.equal(downloadCalls[0].checksum, fakeSha.toLowerCase());
+    assert.deepEqual(setCalls, [{ id: 'bundle-2101' }]);
+
+    await assert.rejects(
+      () => applyWebHotUpdate({
+        webVersion: '2.10.1',
+        proxyBundlePath: '/api/mobile/update-bundle',
+      }),
+      /SHA-256/,
+    );
+    assert.equal(downloadCalls.length, 1, '缺少 sha256 时不得调用 download()');
+  } finally {
+    if (origWindow === undefined) delete globalThis.window;
+    else globalThis.window = origWindow;
+    if (origDocument === undefined) delete globalThis.document;
+    else globalThis.document = origDocument;
+    if (origStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = origStorage;
+  }
 });

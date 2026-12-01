@@ -184,6 +184,10 @@ export async function checkForAppUpdate({ silent = true } = {}) {
 
 export async function applyWebHotUpdate(manifest) {
   if (!manifest?.bundleUrl && !manifest?.proxyBundlePath) throw new Error('缺少热更新包下载地址');
+  const checksum = String(manifest.sha256 || manifest.checksum || '').trim().toLowerCase();
+  if (!checksum) {
+    throw new Error('更新清单缺少 SHA-256 校验值 (sha256)，无法安全应用热更新');
+  }
   const updater = getUpdaterPlugin();
   if (!updater) {
     toast('当前为桌面浏览器环境，请直接刷新页面或重启本地服务获取最新网页。');
@@ -207,12 +211,19 @@ export async function applyWebHotUpdate(manifest) {
       downloaded = await updater.download({
         url: primaryUrl,
         version: String(manifest.webVersion || ''),
+        checksum,
       });
     } catch (primaryErr) {
+      captureClientError('update', primaryErr?.message || '云端代理下载热更新失败，尝试备用直连', {
+        stage: 'apply_bundle_primary',
+        webVersion: manifest.webVersion || '',
+        hasProxyPath: Boolean(manifest.proxyBundlePath),
+      });
       if (manifest.bundleUrl && manifest.bundleUrl !== primaryUrl) {
         downloaded = await updater.download({
           url: manifest.bundleUrl,
           version: String(manifest.webVersion || ''),
+          checksum,
         });
       } else {
         throw primaryErr;
