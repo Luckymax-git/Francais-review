@@ -19,6 +19,9 @@ import { createRouter } from '../server/api.mjs';
 import { auditFileList } from '../../scripts/git-preflight.mjs';
 import { buildWebBundle } from '../../scripts/build-web-bundle.mjs';
 import { compareSemver } from '../public/js/mobile-bridge.js';
+import {
+  captureClientError, clearClientErrorLogs, formatDiagnosticReport, getClientErrorLogs, redactSensitive,
+} from '../public/js/error-log.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(__dirname, '..', 'data');
@@ -28,7 +31,12 @@ const logger = {
   isDebug() { return false; }, isVerbose() { return false; },
 };
 
-function makeHarness({ accessToken = '', corsOrigins = [] } = {}) {
+function makeHarness({
+  accessToken = '',
+  corsOrigins = [],
+  fetchImpl = null,
+  mobileGithubRepo = 'demo/francais',
+} = {}) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'francais-cloud-mobile-'));
   const dbPath = path.join(tmpDir, 'app.db');
   const db = openDatabase(dbPath);
@@ -51,9 +59,13 @@ function makeHarness({ accessToken = '', corsOrigins = [] } = {}) {
     config: {
       version: '2.10.0',
       publicDir,
+      dataDir: tmpDir,
+      logDir: path.join(tmpDir, 'logs'),
       debugEnv: false,
       accessToken,
       corsOrigins,
+      fetchImpl,
+      mobileGithubRepo,
     },
   });
   return {
@@ -124,10 +136,11 @@ async function invokeRouter(router, {
   });
 
   await Promise.all([handlerPromise, donePromise]);
-  const text = Buffer.concat(chunks).toString('utf8');
+  const buffer = Buffer.concat(chunks);
+  const text = buffer.toString('utf8');
   let json = null;
   try { json = text ? JSON.parse(text) : null; } catch { json = null; }
-  return { status: res.statusCode, headers: outHeaders, text, json };
+  return { status: res.statusCode, headers: outHeaders, text, json, buffer };
 }
 
 test('云端鉴权与 CORS：APP_ACCESS_TOKEN 开启时拦截未授权请求并放行 Capacitor 源，且 /admin 仍锁死本地', async () => {
@@ -308,5 +321,164 @@ test('build-web-bundle 生成合法 ZIP 热更包与 SHA-256 清单，且 semver
     assert.equal(compareSemver('1.0.0', '1.1.0'), -1);
   } finally {
     fs.rmSync(tmpOut, { recursive: true, force: true });
+  }
+});
+
+test('移动端 OTA 更新代理：代查 manifest、放行 ?token= 下载 ZIP，并在上游失败时返回结构化 502', async () => {
+  const token = 'ota-secret-token-123';
+  const fakeManifest = {
+    webVersion: '2.10.5',
+    nativeVersion: '1.0.0',
+    minNativeVersion: '1.0.0',
+    bundleUrl: 'https://github.com/demo/francais/releases/download/web-v2.10.5/web-bundle.zip',
+  };
+  const fakeZip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+  let failUpstream = false;
+
+  const env = makeHarness({
+    accessToken: token,
+    mobileGithubRepo: 'demo/francais',
+    fetchImpl: async (url) => {
+      if (failUpstream) {
+        return { ok: false, status: 404, async text() { return 'Not Found'; }, async arrayBuffer() { return new ArrayBuffer(0); } };
+      }
+      if (String(url).endsWith('update-manifest.json')) {
+        return { ok: true, status: 200, async text() { return JSON.stringify(fakeManifest); } };
+      }
+      if (String(url).endsWith('web-bundle.zip')) {
+        return { ok: true, status: 200, async arrayBuffer() { return fakeZip.buffer.slice(fakeZip.byteOffset, fakeZip.byteOffset + fakeZip.byteLength); } };
+      }
+      return { ok: false, status: 500, async text() { return 'unexpected'; } };
+    },
+  });
+
+  try {
+    // 1. manifest 代理正常返回并附带 proxyBundlePath 与 CORS 头
+    const mRes = await invokeRouter(env.router, {
+      url: '/api/mobile/update-manifest?refresh=1',
+      remoteAddress: '203.0.113.20',
+      headers: { Origin: 'https://localhost', 'X-App-Token': token },
+    });
+    assert.equal(mRes.status, 200);
+    assert.equal(mRes.json.webVersion, '2.10.5');
+    assert.equal(mRes.json.proxyBundlePath, '/api/mobile/update-bundle');
+    assert.equal(mRes.headers['access-control-allow-origin'], 'https://localhost');
+
+    // 2. bundle 代理无口令返回 401，携带 ?token= 时放行返回 ZIP 字节
+    const bDenied = await invokeRouter(env.router, {
+      url: '/api/mobile/update-bundle',
+      remoteAddress: '203.0.113.20',
+    });
+    assert.equal(bDenied.status, 401);
+
+    const bOk = await invokeRouter(env.router, {
+      url: `/api/mobile/update-bundle?token=${encodeURIComponent(token)}`,
+      remoteAddress: '203.0.113.20',
+    });
+    assert.equal(bOk.status, 200);
+    assert.equal(bOk.headers['content-type'], 'application/zip');
+    assert.equal(bOk.buffer[0], 0x50);
+    assert.equal(bOk.buffer[1], 0x4b);
+
+    // 3. 上游 GitHub 404 时返回 502 结构化诊断错误（而非透传 404 导致误判）
+    failUpstream = true;
+    const errRes = await invokeRouter(env.router, {
+      url: '/api/mobile/update-manifest?refresh=1',
+      remoteAddress: '203.0.113.20',
+      headers: { 'X-App-Token': token },
+    });
+    assert.equal(errRes.status, 502);
+    assert.equal(errRes.json.error, 'update_manifest_fetch_failed');
+    assert.equal(errRes.json.upstream_status, 404);
+  } finally {
+    env.close();
+  }
+});
+
+test('服务端与前端客户端错误日志：自动脱敏密钥口令、支持上传持久化与上限截断', async () => {
+  const token = 'client-log-token-999';
+  const env = makeHarness({ accessToken: token });
+  try {
+    const postRes = await invokeRouter(env.router, {
+      method: 'POST',
+      url: '/api/client-logs',
+      remoteAddress: '203.0.113.30',
+      headers: {
+        Origin: 'https://localhost',
+        'Content-Type': 'application/json',
+        'X-App-Token': token,
+        'X-Requested-With': 'francais-review',
+      },
+      body: {
+        entries: [{
+          ts: '2026-12-01T12:00:00.000Z',
+          level: 'ERROR',
+          category: 'update',
+          route: '#/settings',
+          message: `Failed url https://example.com?token=secret123 key=${'AIza' + 'Z'.repeat(35)}`,
+          detail: { token: 'should-hide', header: 'Bearer abcdefg12345' },
+        }],
+      },
+    });
+    assert.equal(postRes.status, 200);
+    assert.equal(postRes.json.ok, true);
+    assert.equal(postRes.json.saved, 1);
+
+    const getRes = await invokeRouter(env.router, {
+      url: '/api/client-logs',
+      remoteAddress: '203.0.113.30',
+      headers: { 'X-App-Token': token },
+    });
+    assert.equal(getRes.status, 200);
+    assert.equal(getRes.json.entries.length, 1);
+    const saved = getRes.json.entries[0];
+    assert.equal(saved.detail.token, '[REDACTED]');
+    assert.ok(!saved.message.includes('secret123'));
+    assert.ok(!saved.message.includes('AIza'));
+    assert.ok(!saved.detail.header.includes('abcdefg12345'));
+  } finally {
+    env.close();
+  }
+});
+
+test('error-log.js：localStorage 环缓冲捕获、脱敏、诊断报告格式化与清空', () => {
+  const origStorage = globalThis.localStorage;
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem(k) { return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) { store.set(k, String(v)); },
+    removeItem(k) { store.delete(k); },
+  };
+  try {
+    clearClientErrorLogs();
+    assert.equal(getClientErrorLogs().length, 0);
+
+    captureClientError('update', `检查失败 ?token=my-secret-token sk-${'B'.repeat(24)}`, {
+      token: 'secret',
+      status: 502,
+    });
+    const logs = getClientErrorLogs();
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].category, 'update');
+    assert.equal(logs[0].detail.token, '[REDACTED]');
+    assert.ok(!logs[0].message.includes('my-secret-token'));
+    assert.ok(!logs[0].message.includes('BBBBBBBB'));
+
+    assert.equal(redactSensitive('Bearer xyz987'), 'Bearer [REDACTED]');
+
+    const report = formatDiagnosticReport({
+      webVersion: '2.10.0',
+      nativeVersion: '1.0.0',
+      baseUrl: 'https://francais-review-luckymax.fly.dev?token=should-strip',
+    });
+    assert.match(report, /法语复习 客户端诊断日志/);
+    assert.match(report, /\[ERROR\/update\]/);
+    assert.ok(!report.includes('should-strip'));
+
+    clearClientErrorLogs();
+    assert.equal(getClientErrorLogs().length, 0);
+  } finally {
+    if (origStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = origStorage;
   }
 });

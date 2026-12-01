@@ -2,6 +2,9 @@
 import { get } from './api.js';
 import { el, toast } from './ui.js';
 import { initMobileBridge, openConnectionModal } from './mobile-bridge.js';
+import {
+  captureClientError, copyTextReliable, formatDiagnosticReport, installGlobalErrorHooks,
+} from './error-log.js';
 import { DebugConsole } from './debug.js';
 import { WordsView } from './views/words.js';
 import { SprintView } from './views/sprint.js';
@@ -109,13 +112,18 @@ async function refreshBootstrap({ silent = false } = {}) {
 }
 
 function showBootError(error) {
+  captureClientError('boot', error?.message || '无法加载应用', {
+    code: error?.code || '',
+    status: error?.status ?? 0,
+    request_id: error?.requestId || '',
+  });
   const main = document.getElementById('main');
   main.replaceChildren(el('div', { class: 'page' },
     el('div', { class: 'error-box', role: 'alert' },
       el('h3', {}, error?.code === 'unauthorized' ? '需要验证云端访问口令' : '无法加载应用'),
       el('p', {}, error?.message || '请确认本地或云端服务已启动。'),
       error?.requestId ? el('div', { class: 'request-id' }, `request_id: ${error.requestId}`) : null,
-      el('div', { class: 'row', style: 'margin-top:14px;gap:10px' },
+      el('div', { class: 'row', style: 'margin-top:14px;gap:10px;flex-wrap:wrap' },
         el('button', { class: 'btn btn-primary', type: 'button', onclick: () => boot() }, '重试连接'),
         el('button', {
           class: 'btn', type: 'button',
@@ -125,6 +133,13 @@ function showBootError(error) {
             onSaved: () => boot(),
           }),
         }, '配置云端服务器 / 口令'),
+        el('button', {
+          class: 'btn', type: 'button',
+          onclick: async () => {
+            const ok = await copyTextReliable(formatDiagnosticReport());
+            toast(ok ? '已复制诊断日志到剪贴板' : '复制失败，请检查剪贴板权限', { type: ok ? 'ok' : 'err' });
+          },
+        }, '复制错误日志'),
       ),
     ),
   ));
@@ -232,4 +247,5 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+installGlobalErrorHooks();
 boot();

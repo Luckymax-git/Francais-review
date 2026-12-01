@@ -1,4 +1,5 @@
 /** DOM 小工具、图标、Toast、确认对话框。 */
+import { captureClientError } from './error-log.js';
 
 const ICONS = {
   book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16"/><path d="M8 7h8M8 11h6"/>',
@@ -62,6 +63,9 @@ export function clear(node) {
 }
 
 export function toast(message, { type = '', timeout = 3600 } = {}) {
+  if (type === 'err') {
+    captureClientError('toast', String(message || '未知错误'), {});
+  }
   const root = document.getElementById('toast-root');
   if (!root) return;
   const node = el('div', { class: `toast ${type}`, role: 'status' }, message);

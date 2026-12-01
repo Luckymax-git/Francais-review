@@ -1,4 +1,5 @@
 /** 极简 API 客户端：统一 request_id、云端连接配置与访问口令鉴权。 */
+import { captureClientError } from './error-log.js';
 
 const STORAGE_URL_KEY = 'fr_server_url';
 const STORAGE_TOKEN_KEY = 'fr_app_token';
@@ -79,6 +80,14 @@ export async function api(path, { method = 'GET', body, signal, requestId } = {}
     });
   } catch (error) {
     if (error.name === 'AbortError') throw error;
+    captureClientError('api', error?.message || 'network failure', {
+      status: 0,
+      code: 'network',
+      method,
+      path: String(path || ''),
+      error_name: error?.name || 'Error',
+      request_id: id,
+    });
     throw new ApiError('无法连接后端服务，请确认服务正在运行或正在唤醒。', { status: 0, requestId: id, code: 'network' });
   }
   const text = await response.text();
@@ -88,6 +97,13 @@ export async function api(path, { method = 'GET', body, signal, requestId } = {}
     try {
       data = JSON.parse(text);
     } catch {
+      captureClientError('api', '服务返回了无法解析的数据', {
+        status: response.status,
+        code: 'bad_json',
+        method,
+        path: String(path || ''),
+        request_id: responseId,
+      });
       throw new ApiError('服务返回了无法解析的数据。', {
         status: response.status, requestId: responseId, code: 'bad_json',
       });
@@ -111,6 +127,14 @@ export async function api(path, { method = 'GET', body, signal, requestId } = {}
       not_found: '接口不存在或后端版本过旧，请重启应用后刷新页面。',
       internal_error: '后端内部错误，请开启调试模式查看日志。',
     }[code] || '请求失败，请重试。';
+    captureClientError('api', friendly, {
+      status: response.status,
+      code,
+      detail: data?.detail || '',
+      method,
+      path: String(path || ''),
+      request_id: responseId,
+    });
     throw new ApiError(friendly, { status: response.status, requestId: responseId, code });
   }
   return { data, requestId: responseId };

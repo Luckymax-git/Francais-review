@@ -20,6 +20,12 @@ import { createTtsService } from './tts.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(__dirname, '..');
 
+let defaultMobileRepo = 'Luckymax-git/Francais-review';
+try {
+  const releaseMeta = JSON.parse(fs.readFileSync(path.resolve(WEB_ROOT, '..', 'mobile', 'release-meta.json'), 'utf8'));
+  if (releaseMeta?.githubRepo && releaseMeta.githubRepo !== 'OWNER/REPO') defaultMobileRepo = String(releaseMeta.githubRepo).trim();
+} catch { /* Docker 容器中可能仅包含 web/，回退默认仓库名 */ }
+
 const config = {
   version: '2.10.0',
   host: process.env.APP_HOST || '127.0.0.1',
@@ -31,6 +37,7 @@ const config = {
   timeZone: process.env.APP_TIMEZONE || 'Asia/Shanghai',
   accessToken: String(process.env.APP_ACCESS_TOKEN || '').trim(),
   corsOrigins: String(process.env.APP_CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
+  mobileGithubRepo: String(process.env.MOBILE_GITHUB_REPO || defaultMobileRepo).trim(),
   debugEnv: process.env.APP_DEBUG === 'true' || process.env.APP_DEBUG === '1',
   verbose: process.env.APP_DEBUG_VERBOSE === 'true',
 };
@@ -46,7 +53,7 @@ const db = openDatabase(config.dbPath);
 const contentInit = initializeContent(db, content);
 upsertSupplementaryNouns(db, content.supplementaryNounsSeed);
 const curatedSeedPath = path.join(config.dataDir, 'curated_seed.json');
-if (fs.existsSync(curatedSeedPath)) {
+if (process.env.APP_DISABLE_CURATED_SEED !== '1' && fs.existsSync(curatedSeedPath)) {
   try {
     const curatedSeed = JSON.parse(fs.readFileSync(curatedSeedPath, 'utf8'));
     applyCuratedSeed(db, curatedSeed);

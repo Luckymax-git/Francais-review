@@ -5,6 +5,9 @@ import { renderAudioBar, stopActiveAudio, clearPrimaryAudio } from '../audio.js'
 import {
   applyWebHotUpdate, checkForAppUpdate, isNativeApp, loadMobileConfig, openConnectionModal,
 } from '../mobile-bridge.js';
+import {
+  clearClientErrorLogs, copyTextReliable, formatDiagnosticReport, getClientErrorLogs,
+} from '../error-log.js';
 
 export class SettingsView {
   constructor(ctx) {
@@ -578,6 +581,7 @@ export class SettingsView {
       ),
 
       this.cloudMobileSection(),
+      this.errorDiagnosticsSection(),
     );
 
     this.container.replaceChildren(body);
@@ -599,7 +603,7 @@ export class SettingsView {
       class: 'btn btn-sm',
       type: 'button',
       onclick: async () => {
-        updateStatus.textContent = '正在从 GitHub Releases 检查更新…';
+        updateStatus.textContent = '正在通过云端检查 GitHub Releases 更新…';
         actionWrap.replaceChildren();
         const res = await checkForAppUpdate({ silent: false });
         if (res.kind === 'up_to_date') {
@@ -628,6 +632,9 @@ export class SettingsView {
           }, `下载 APK v${res.manifest.nativeVersion}`));
         } else if (res.kind === 'unconfigured') {
           updateStatus.textContent = '当前尚未绑定 GitHub Releases 更新仓库。';
+        } else if (res.kind === 'error') {
+          updateStatus.textContent = `✗ 检查更新失败：${res.error}（已自动保存错误日志，可在下方“错误日志与诊断”查看或复制）`;
+          this.refreshDiagList?.();
         }
       },
     }, '检查客户端更新');
@@ -654,6 +661,124 @@ export class SettingsView {
       ),
       updateStatus,
       actionWrap,
+    );
+  }
+
+  errorDiagnosticsSection() {
+    const countDesc = el('p', { class: 'section-desc' }, '');
+    const listWrap = el('div', {
+      style: 'margin-top:12px;max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:8px',
+    });
+
+    const renderList = () => {
+      const logs = getClientErrorLogs();
+      countDesc.textContent = logs.length
+        ? `最近自动保存了 ${logs.length} 条脱敏错误日志（即使刷新或重启 App 也不会丢失）。`
+        : '暂无错误日志。遇到网络错误、更新失败或脚本异常时会自动保存在本地。';
+      if (!logs.length) {
+        listWrap.replaceChildren(el('div', { class: 'small muted' }, '一切正常，暂无待排查错误。'));
+        return;
+      }
+      const items = logs.slice(0, 25).map((entry) => {
+        const hasDetail = entry.detail && Object.keys(entry.detail).length > 0;
+        return el('div', {
+          class: 'card-tight',
+          style: 'padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)',
+        },
+        el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' },
+          el('span', { class: 'badge badge-partial' }, entry.category || 'error'),
+          entry.route ? el('span', { class: 'badge' }, entry.route) : null,
+          el('span', { class: 'tiny muted' }, String(entry.ts || '').replace('T', ' ').slice(0, 19)),
+        ),
+        el('div', { class: 'small', style: 'margin-top:4px;word-break:break-word' }, entry.message || '(无描述)'),
+        hasDetail
+          ? el('details', { style: 'margin-top:4px' },
+            el('summary', { class: 'tiny muted', style: 'cursor:pointer' }, '查看详情'),
+            el('pre', {
+              class: 'tiny',
+              style: 'margin-top:4px;white-space:pre-wrap;word-break:break-all;background:var(--surface);padding:6px 8px;border-radius:6px;border:1px solid var(--line)',
+            }, JSON.stringify(entry.detail, null, 2)),
+          )
+          : null);
+      });
+      listWrap.replaceChildren(...items);
+    };
+
+    this.refreshDiagList = () => {
+      if (listWrap.isConnected) renderList();
+    };
+    renderList();
+
+    const copyBtn = el('button', {
+      class: 'btn btn-primary btn-sm',
+      type: 'button',
+      onclick: async () => {
+        const cfg = await loadMobileConfig().catch(() => ({}));
+        const conn = getConnectionConfig();
+        const report = formatDiagnosticReport({
+          webVersion: cfg?.webVersion || '',
+          nativeVersion: isNativeApp() ? (cfg?.nativeVersion || '') : '',
+          baseUrl: conn.baseUrl || '',
+        });
+        const ok = await copyTextReliable(report);
+        toast(ok ? '已复制诊断日志，可直接粘贴反馈' : '复制失败，请使用导出 JSON', { type: ok ? 'ok' : 'err' });
+      },
+    }, el('span', { html: icon('copy', 15) }), '一键复制诊断日志');
+
+    const uploadBtn = el('button', {
+      class: 'btn btn-sm',
+      type: 'button',
+      onclick: async () => {
+        const logs = getClientErrorLogs().slice(0, 60);
+        if (!logs.length) {
+          toast('暂无错误日志需要上传');
+          return;
+        }
+        try {
+          const { data } = await post('/api/client-logs', { entries: logs });
+          toast(`已上传 ${data.saved} 条日志到云端（云端共保留 ${data.total} 条）`, { type: 'ok' });
+        } catch (err) {
+          toast(`上传日志失败：${err.message}`, { type: 'err' });
+        }
+      },
+    }, el('span', { html: icon('upload', 15) }), '上传日志到云端');
+
+    const exportBtn = el('button', {
+      class: 'btn btn-sm',
+      type: 'button',
+      onclick: () => {
+        const logs = getClientErrorLogs();
+        const payload = JSON.stringify({ exported_at: new Date().toISOString(), entries: logs }, null, 2);
+        const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `francais-error-log-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast('已导出错误日志 JSON', { type: 'ok' });
+      },
+    }, el('span', { html: icon('download', 15) }), '导出 JSON');
+
+    const clearBtn = el('button', {
+      class: 'btn btn-sm',
+      type: 'button',
+      onclick: () => {
+        clearClientErrorLogs();
+        renderList();
+        toast('已清空本地错误日志', { type: 'ok' });
+      },
+    }, el('span', { html: icon('trash', 15) }), '清空日志');
+
+    return el('section', { class: 'card settings-section' },
+      el('h2', { class: 'section-title' }, '错误日志与诊断'),
+      countDesc,
+      el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:8px' },
+        copyBtn, uploadBtn, exportBtn, clearBtn,
+      ),
+      listWrap,
     );
   }
 }

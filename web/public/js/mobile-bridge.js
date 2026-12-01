@@ -5,6 +5,7 @@
  */
 import { el, toast } from './ui.js';
 import { getAuthHeaders, getConnectionConfig, resolveApiUrl, setConnectionConfig } from './api.js';
+import { captureClientError } from './error-log.js';
 
 let cachedConfig = null;
 
@@ -57,58 +58,176 @@ export async function loadMobileConfig() {
 export async function testServerHealth({ baseUrl = '', token = '' } = {}) {
   const cleanUrl = String(baseUrl || '').trim().replace(/\/+$/, '');
   const healthUrl = cleanUrl ? `${cleanUrl}/api/health` : '/api/health';
-  const healthRes = await fetch(healthUrl, { cache: 'no-store' });
-  if (!healthRes.ok) throw new Error(`健康检查失败 (HTTP ${healthRes.status})`);
-  const health = await healthRes.json();
+  try {
+    const healthRes = await fetch(healthUrl, { cache: 'no-store' });
+    if (!healthRes.ok) throw new Error(`健康检查失败 (HTTP ${healthRes.status})`);
+    const health = await healthRes.json();
 
-  if (health.auth_required) {
-    const bootUrl = cleanUrl ? `${cleanUrl}/api/bootstrap` : '/api/bootstrap';
-    const headers = token ? { 'X-App-Token': String(token).trim() } : {};
-    const bootRes = await fetch(bootUrl, { headers, cache: 'no-store' });
-    if (bootRes.status === 401) throw new Error('服务器连通成功，但访问口令不正确');
-    if (!bootRes.ok) throw new Error(`口令验证异常 (HTTP ${bootRes.status})`);
+    if (health.auth_required) {
+      const bootUrl = cleanUrl ? `${cleanUrl}/api/bootstrap` : '/api/bootstrap';
+      const headers = token ? { 'X-App-Token': String(token).trim() } : {};
+      const bootRes = await fetch(bootUrl, { headers, cache: 'no-store' });
+      if (bootRes.status === 401) throw new Error('服务器连通成功，但访问口令不正确');
+      if (!bootRes.ok) throw new Error(`口令验证异常 (HTTP ${bootRes.status})`);
+    }
+    return health;
+  } catch (err) {
+    captureClientError('connection', err?.message || '连接检查失败', {
+      baseUrl: cleanUrl || '(same-origin)',
+      error_name: err?.name || 'Error',
+    });
+    throw err;
   }
-  return health;
 }
 
 export async function checkForAppUpdate({ silent = true } = {}) {
   const cfg = await loadMobileConfig();
-  if (!cfg.manifestUrl || cfg.githubRepo === 'OWNER/REPO') {
-    if (!silent) toast('尚未配置 GitHub Releases 更新仓库，请先在 mobile/release-meta.json 填写 githubRepo。');
-    return { kind: 'unconfigured', cfg };
-  }
+  const conn = getConnectionConfig();
+  const hasServer = Boolean(conn.baseUrl) || (typeof location !== 'undefined' && /^https?:/i.test(String(location.protocol || '')) && location.hostname !== 'localhost');
+  const proxyUrl = resolveApiUrl('/api/mobile/update-manifest?refresh=1');
+  const timeoutSignal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined;
+
+  let manifest = null;
+  let lastError = null;
+  let shouldTryDirectFallback = false;
+
   try {
-    const res = await fetch(cfg.manifestUrl, { cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const manifest = await res.json();
-    const minNative = manifest.minNativeVersion || cfg.minNativeVersion || '1.0.0';
-    if (compareSemver(cfg.nativeVersion || '1.0.0', minNative) < 0) {
-      return { kind: 'apk', manifest, cfg };
+    const res = await fetch(proxyUrl, {
+      headers: getAuthHeaders(),
+      cache: 'no-store',
+      signal: timeoutSignal,
+    });
+    if (res.ok) {
+      manifest = await res.json();
+    } else {
+      const body = await res.json().catch(() => ({}));
+      const status = res.status;
+      if (status === 404) {
+        shouldTryDirectFallback = true;
+      } else {
+        const detail = body?.detail || body?.error || `HTTP ${status}`;
+        const err = new Error(
+          body?.upstream_status === 404
+            ? 'GitHub Releases 尚无已发布的更新清单 (HTTP 404)'
+            : `云端代查更新失败 (${detail})`,
+        );
+        err.stage = 'proxy_manifest';
+        err.url = proxyUrl;
+        err.status = status;
+        err.detail = detail;
+        lastError = err;
+      }
     }
-    if (compareSemver(manifest.webVersion, cfg.webVersion || '0.0.0') > 0) {
-      return { kind: 'web', manifest, cfg };
-    }
-    return { kind: 'up_to_date', manifest, cfg };
   } catch (error) {
-    if (!silent) toast(`检查更新失败：${error.message}`, { type: 'err' });
-    return { kind: 'error', error: error.message, cfg };
+    if (!hasServer && !conn.baseUrl) {
+      shouldTryDirectFallback = true;
+    } else {
+      const err = new Error(`云端更新代理不可达 (${error?.message || 'network'})`);
+      err.stage = 'proxy_manifest';
+      err.url = proxyUrl;
+      err.status = 0;
+      err.detail = error?.message || String(error);
+      lastError = err;
+    }
   }
+
+  if (!manifest && shouldTryDirectFallback) {
+    if (!cfg.manifestUrl || cfg.githubRepo === 'OWNER/REPO') {
+      if (!silent) toast('尚未配置 GitHub Releases 更新仓库，请先在 mobile/release-meta.json 填写 githubRepo。');
+      return { kind: 'unconfigured', cfg };
+    }
+    try {
+      const directRes = await fetch(cfg.manifestUrl, {
+        cache: 'no-store',
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined,
+      });
+      if (!directRes.ok) {
+        const err = new Error(`GitHub 直连返回 HTTP ${directRes.status}`);
+        err.stage = 'direct_manifest';
+        err.url = cfg.manifestUrl;
+        err.status = directRes.status;
+        err.detail = `HTTP ${directRes.status}`;
+        throw err;
+      }
+      manifest = await directRes.json();
+    } catch (directErr) {
+      lastError = directErr;
+      if (!lastError.stage) lastError.stage = 'direct_manifest';
+      if (!lastError.url) lastError.url = cfg.manifestUrl;
+    }
+  }
+
+  if (!manifest) {
+    const errMsg = lastError?.message || '检查更新失败';
+    captureClientError('update', errMsg, {
+      stage: lastError?.stage || 'manifest',
+      url: lastError?.url || proxyUrl,
+      status: lastError?.status ?? 0,
+      detail: lastError?.detail || errMsg,
+      online: typeof navigator !== 'undefined' ? navigator.onLine : null,
+      webVersion: cfg.webVersion,
+      nativeVersion: cfg.nativeVersion,
+    });
+    if (!silent) toast(`检查更新失败：${errMsg}`, { type: 'err' });
+    return { kind: 'error', error: errMsg, cfg };
+  }
+
+  const minNative = manifest.minNativeVersion || cfg.minNativeVersion || '1.0.0';
+  if (compareSemver(cfg.nativeVersion || '1.0.0', minNative) < 0) {
+    return { kind: 'apk', manifest, cfg };
+  }
+  if (compareSemver(manifest.webVersion, cfg.webVersion || '0.0.0') > 0) {
+    return { kind: 'web', manifest, cfg };
+  }
+  return { kind: 'up_to_date', manifest, cfg };
 }
 
 export async function applyWebHotUpdate(manifest) {
-  if (!manifest?.bundleUrl) throw new Error('缺少热更新包下载地址');
+  if (!manifest?.bundleUrl && !manifest?.proxyBundlePath) throw new Error('缺少热更新包下载地址');
   const updater = getUpdaterPlugin();
   if (!updater) {
     toast('当前为桌面浏览器环境，请直接刷新页面或重启本地服务获取最新网页。');
     return { applied: false, reason: 'not_native' };
   }
   toast(`正在下载前端热更新 v${manifest.webVersion}…`, { timeout: 6000 });
-  const downloaded = await updater.download({
-    url: manifest.bundleUrl,
-    version: String(manifest.webVersion || ''),
-  });
-  await updater.set({ id: downloaded.id });
-  return { applied: true, bundle: downloaded };
+  const conn = getConnectionConfig();
+  let primaryUrl = manifest.bundleUrl || '';
+  if (manifest.proxyBundlePath) {
+    const resolved = resolveApiUrl(manifest.proxyBundlePath);
+    if (conn.token) {
+      const sep = resolved.includes('?') ? '&' : '?';
+      primaryUrl = `${resolved}${sep}token=${encodeURIComponent(conn.token)}`;
+    } else {
+      primaryUrl = resolved;
+    }
+  }
+  try {
+    let downloaded;
+    try {
+      downloaded = await updater.download({
+        url: primaryUrl,
+        version: String(manifest.webVersion || ''),
+      });
+    } catch (primaryErr) {
+      if (manifest.bundleUrl && manifest.bundleUrl !== primaryUrl) {
+        downloaded = await updater.download({
+          url: manifest.bundleUrl,
+          version: String(manifest.webVersion || ''),
+        });
+      } else {
+        throw primaryErr;
+      }
+    }
+    await updater.set({ id: downloaded.id });
+    return { applied: true, bundle: downloaded };
+  } catch (err) {
+    captureClientError('update', err?.message || '热更新下载或应用失败', {
+      stage: 'apply_bundle',
+      webVersion: manifest.webVersion || '',
+      hasProxyPath: Boolean(manifest.proxyBundlePath),
+    });
+    throw err;
+  }
 }
 
 export function openConnectionModal({ ctx = null, reason = '', onSaved = null } = {}) {
