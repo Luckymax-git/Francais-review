@@ -494,8 +494,8 @@ main {
   color: var(--ink);
   transition: border-color .12s ease, background .12s ease, transform .08s ease;
 }
-.option:hover { border-color: var(--accent); background: var(--surface-2); }
-.option:active { transform: translateY(1px); }
+.option:not(:disabled):hover { border-color: var(--accent); background: var(--surface-2); }
+.option:not(:disabled):active { transform: translateY(1px); }
 .option-key {
   flex: none;
   width: 26px;

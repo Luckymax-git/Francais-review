@@ -256,6 +256,8 @@ export class SprintView {
       this.summary = null;
       this.answer = '';
       this.resetItemTimer();
+      this.busy = false;
+      if (button?.isConnected) setBusy(button, false);
       this.renderActive();
     } catch (error) {
       toast(`无法开始微冲刺：${error.message}`, { type: 'err', timeout: 5000 });
@@ -489,7 +491,7 @@ export class SprintView {
         const btn = el('button', {
           type: 'button',
           class: 'option',
-          disabled: Boolean(this.feedback) || this.busy,
+          disabled: Boolean(this.feedback),
           onclick: () => this.submitAnswer(val, btn),
         },
         el('span', { class: 'option-key', 'aria-hidden': 'true' }, String(idx + 1)),
@@ -640,6 +642,9 @@ export class SprintView {
     this.busy = true;
     const timing = this.collectTiming();
     if (triggerBtn) setBusy(triggerBtn, true, '判分中…');
+    for (const btn of this.dom.optionButtons || []) {
+      if (btn && btn !== triggerBtn) btn.disabled = true;
+    }
     try {
       const { data } = await post('/api/sprint/answer', {
         sprint_id: this.sprint.sprint_id,
@@ -659,11 +664,18 @@ export class SprintView {
         this.summary = data.summary;
         await this.ctx.refreshBootstrap?.({ silent: true });
       }
+      this.busy = false;
       this.renderActive();
     } catch (error) {
       toast(error.message, { type: 'err' });
     } finally {
       this.busy = false;
+      if (!this.feedback) {
+        if (triggerBtn?.isConnected) setBusy(triggerBtn, false);
+        for (const btn of this.dom.optionButtons || []) {
+          if (btn?.isConnected) btn.disabled = false;
+        }
+      }
     }
   }
 

@@ -226,6 +226,8 @@ test('微冲刺重练/补位练习不输出“同会话变式题”，并透传 
   const sprintJs = fs.readFileSync(path.resolve(__dirname, '..', 'public', 'js', 'views', 'sprint.js'), 'utf8');
   assert.equal(/\bwrap\.append\(/.test(sprintJs), false, 'sprint.js 不得使用 wrap.append 传入可空节点导致 nullnullnull');
   assert.equal(/options-grid|option-btn|option-num/.test(sprintJs), false, 'sprint.js 选择题必须复用 app.css 中的 .options / .option / .option-key 样式类');
+  assert.equal(sprintJs.includes('Boolean(this.feedback) || this.busy'), false, 'sprint.js 首题选项不得因 startSprint this.busy 未释放而永久 disabled');
+  assert.equal(sprintJs.includes('setBusy(triggerBtn, false)'), true, 'sprint.js submitAnswer 异常恢复时需释放 triggerBtn busy 状态');
 
   const env = makeEnv('sprint-reason-accepted');
   try {
