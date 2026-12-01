@@ -171,3 +171,75 @@ test('类 Duolingo 新词 5 步漏斗：present × 3 → 顺向/听音 → match
     env.cleanup();
   }
 });
+
+test('新词漏斗在 new_quiz_1/new_quiz_2/new_l2 故意答错触发 retry 与 spacer 时仍不出盲拼', async () => {
+  const env = createTestEnv();
+  try {
+    const start = env.services.startWords({ requestId: 'duo-retry-start', mode: 'new', words: 4 });
+    const session = env.services.sessions.get(start.session_id);
+    const seenTypes = [];
+    const intentionallyMissed = new Set();
+
+    for (let step = 0; step < 60; step += 1) {
+      const next = env.services.nextWord(start.session_id, { requestId: `duo-r-${step}` });
+      if (next.done) break;
+      const itemBefore = session.queue[session.pointer - 1];
+      const q = next.question;
+      seenTypes.push(q.type);
+      if (q.type === 'present') {
+        await env.services.answerWord({
+          session_id: start.session_id, question_id: q.question_id, ack: true,
+        }, { requestId: `duo-r-ans-${step}` });
+        continue;
+      }
+      if (q.type === 'match_pairs') {
+        await env.services.answerWord({
+          session_id: start.session_id,
+          question_id: q.question_id,
+          answer: { matches: q.left.map((item) => ({ left_id: item.pair_key, right_id: item.pair_key })), mistakes: 0 },
+        }, { requestId: `duo-r-ans-${step}` });
+        continue;
+      }
+
+      const w = env.content.wordById.get(q.word_id);
+      const srcKey = `${itemBefore?.source || 'unknown'}:${q.word_id}`;
+      const forceWrong = ['new_quiz_1', 'new_quiz_2', 'new_l2'].includes(itemBefore?.source)
+        && !intentionallyMissed.has(srcKey);
+      let ans;
+      if (forceWrong) {
+        intentionallyMissed.add(srcKey);
+        if (q.type === 'mcq_fr_zh' || q.type === 'audio_mcq') {
+          ans = q.options.find((o) => o !== w.sense_zh) || '__wrong__';
+        } else if (q.type === 'mcq_zh_fr') {
+          ans = q.options.find((o) => !(w.accepted || []).includes(o)) || '__wrong__';
+        } else {
+          ans = '__wrong_answer__';
+        }
+      } else if (q.type === 'mcq_fr_zh' || q.type === 'audio_mcq') {
+        ans = w.sense_zh;
+      } else if (q.type === 'mcq_zh_fr') {
+        ans = q.options.find((o) => (w.accepted || []).includes(o)) || q.options[0];
+      } else if (q.type === 'gender_article_drill') {
+        const isF = w.gender === 'f';
+        if (q.options.includes(isF ? 'une' : 'un')) ans = isF ? 'une' : 'un';
+        else if (q.options.includes(isF ? 'la' : 'le')) ans = isF ? 'la' : 'le';
+        else if (q.options.includes(isF ? 'cette' : 'ce')) ans = isF ? 'cette' : 'ce';
+        else ans = q.options[0];
+      } else if (q.type === 'cloze') {
+        ans = q.options.find((o) => (w.accepted || []).includes(o) || o === w.lemma || o === w.answer_display) || q.options[0];
+      } else {
+        ans = w.answer_display || w.lemma;
+      }
+      await env.services.answerWord({
+        session_id: start.session_id, question_id: q.question_id, answer: ans,
+      }, { requestId: `duo-r-ans-${step}` });
+    }
+
+    assert.ok(seenTypes.length >= 10, `应完成多轮新词与重试题（实际 ${seenTypes.length}）`);
+    assert.ok(!seenTypes.includes('dictation'), `新词重试与垫片中不得出现 dictation（实际: ${seenTypes.join(',')}）`);
+    assert.ok(!seenTypes.includes('audio_dictation'), `新词重试与垫片中不得出现 audio_dictation（实际: ${seenTypes.join(',')}）`);
+    assert.ok(!seenTypes.includes('form_transform'), `新词重试与垫片中不得出现 form_transform（实际: ${seenTypes.join(',')}）`);
+  } finally {
+    env.cleanup();
+  }
+});

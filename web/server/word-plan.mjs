@@ -94,7 +94,14 @@ export function scheduleRetryInQueue(
   queue,
   pointer,
   retryItem,
-  { minGap = 2, targetGap = 4, spacerCandidates = [], recentWordIds = new Set() } = {},
+  {
+    minGap = 2,
+    targetGap = 4,
+    spacerCandidates = [],
+    recentWordIds = new Set(),
+    spacerLayer = 2,
+    spacerLayers = [2, 1],
+  } = {},
 ) {
   if (!Array.isArray(queue) || !retryItem) return { inserted: false, reason: 'invalid_args', gap: 0, spacersAdded: 0 };
   const safePointer = Math.max(0, Math.min(Number(pointer) || 0, queue.length));
@@ -147,8 +154,8 @@ export function scheduleRetryInQueue(
       lesson_id: w.lesson_id,
       source: 'spacer',
       practice: true,
-      plan_layer: 2,
-      plan_layers: [2, 1],
+      plan_layer: spacerLayer,
+      plan_layers: spacerLayers,
     });
   }
   const insertAt = queue.length;

@@ -1425,7 +1425,7 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
         const insertAt = Math.min(session.pointer + 2, session.queue.length);
         session.queue.splice(insertAt, 0, {
           word_id: word.id, lesson_id: word.lesson_id, source: 'new_l2',
-          practice: true, plan_type: l2.type, plan_layer: 2, plan_layers: [2, 1],
+          practice: true, plan_type: l2.type, plan_layer: 2, plan_layers: [1],
         });
         logger?.info('new_word.l2_scheduled', {
           module: 'words', requestId, sessionId,
@@ -1476,13 +1476,15 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
           const contentSpacers = shuffle(eligiblePool.filter(isContentWord));
           const otherSpacers = shuffle(eligiblePool.filter((w) => !isContentWord(w)));
           const spacerPool = [...contentSpacers, ...otherSpacers];
-          const retryFor = ['new_quiz_1', 'new_quiz_2'].includes(entry.source) ? entry.source : (entry.retry_for || null);
+          const retryFor = ['new_quiz_1', 'new_quiz_2', 'new_l2'].includes(entry.source) ? entry.source : (entry.retry_for || null);
+          const isNewMode = session.meta?.mode === 'new';
           const retryItem = {
             word_id: word.id, lesson_id: word.lesson_id, source: 'retry',
             // 非到期 L3 练习的错题重试仍不得更新 SRS；看提示复测同样只做巩固。
             practice: Boolean(entry.practice || hintUsed),
             plan_layer: entry.plan_layer ?? null,
-            force_type: ['new_quiz_1', 'new_quiz_2'].includes(entry.source) ? entry.type : (entry.force_type || undefined),
+            plan_layers: isNewMode ? [1] : undefined,
+            force_type: ['new_quiz_1', 'new_quiz_2', 'new_l2'].includes(entry.source) ? entry.type : (entry.force_type || undefined),
             retry_for: retryFor,
           };
           const scheduled = scheduleRetryInQueue(session.queue, session.pointer, retryItem, {
@@ -1490,6 +1492,8 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
             targetGap: 4,
             spacerCandidates: spacerPool,
             recentWordIds: new Set(session.recentWordIds || []),
+            spacerLayer: isNewMode ? 1 : 2,
+            spacerLayers: isNewMode ? [1] : [2, 1],
           });
           if (scheduled.inserted) {
             session.retries.set(word.id, retries + 1);
