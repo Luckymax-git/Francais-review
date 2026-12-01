@@ -1,0 +1,670 @@
+{
+  "version": 1,
+  "note": "直陈式现在时变位库。forms 按 persons 顺序排列，只含谓语部分：非自反动词不含主语与 j'；自反动词含自反代词。",
+  "persons": [
+    {
+      "id": "je",
+      "subject": "je",
+      "label": "je",
+      "answer_hint": "第一人称单数"
+    },
+    {
+      "id": "tu",
+      "subject": "tu",
+      "label": "tu",
+      "answer_hint": "第二人称单数"
+    },
+    {
+      "id": "il",
+      "subject": "il / elle / on",
+      "label": "il / elle / on",
+      "answer_hint": "第三人称单数"
+    },
+    {
+      "id": "nous",
+      "subject": "nous",
+      "label": "nous",
+      "answer_hint": "第一人称复数"
+    },
+    {
+      "id": "vous",
+      "subject": "vous",
+      "label": "vous",
+      "answer_hint": "第二人称复数 / 敬称"
+    },
+    {
+      "id": "ils",
+      "subject": "ils / elles",
+      "label": "ils / elles",
+      "answer_hint": "第三人称复数"
+    }
+  ],
+  "verbs": [
+    {
+      "id": "aller",
+      "lemma": "aller",
+      "lesson": 1,
+      "group": "3e groupe",
+      "reflexive": false,
+      "note": "aller 的现在时不规则。",
+      "forms": [
+        "vais",
+        "vas",
+        "va",
+        "allons",
+        "allez",
+        "vont"
+      ],
+      "source": "canonical",
+      "verb_group": 3,
+      "is_common": true
+    },
+    {
+      "id": "s_appeler",
+      "lemma": "s'appeler",
+      "lesson": 1,
+      "group": "1er groupe",
+      "reflexive": true,
+      "note": "自反代词：m' / t' / s' / nous / vous / s'；词干双写 l。",
+      "forms": [
+        "m'appelle",
+        "t'appelles",
+        "s'appelle",
+        "nous appelons",
+        "vous appelez",
+        "s'appellent"
+      ],
+      "variants": {
+        "je": [
+          "m’appelle"
+        ],
+        "tu": [
+          "t’appelles"
+        ],
+        "il": [
+          "s’appelle"
+        ],
+        "ils": [
+          "s’appellent"
+        ]
+      },
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "hair",
+      "lemma": "haïr",
+      "lesson": 1,
+      "group": "2e groupe",
+      "reflexive": false,
+      "supplementary": true,
+      "h_aspire": true,
+      "note": "h aspiré：je hais，不省音；复数词干 haïss-。",
+      "forms": [
+        "hais",
+        "hais",
+        "hait",
+        "haïssons",
+        "haïssez",
+        "haïssent"
+      ],
+      "source": "supplementary",
+      "verb_group": 2,
+      "is_common": false
+    },
+    {
+      "id": "etre",
+      "lemma": "être",
+      "lesson": 2,
+      "group": "3e groupe",
+      "reflexive": false,
+      "note": "être 的现在时不规则。",
+      "forms": [
+        "suis",
+        "es",
+        "est",
+        "sommes",
+        "êtes",
+        "sont"
+      ],
+      "source": "canonical",
+      "verb_group": 3,
+      "is_common": true
+    },
+    {
+      "id": "adorer",
+      "lemma": "adorer",
+      "lesson": 2,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "adore",
+        "adores",
+        "adore",
+        "adorons",
+        "adorez",
+        "adorent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "aimer",
+      "lemma": "aimer",
+      "lesson": 2,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "aime",
+        "aimes",
+        "aime",
+        "aimons",
+        "aimez",
+        "aiment"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": true
+    },
+    {
+      "id": "parler",
+      "lemma": "parler",
+      "lesson": 2,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "parle",
+        "parles",
+        "parle",
+        "parlons",
+        "parlez",
+        "parlent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": true
+    },
+    {
+      "id": "habiter",
+      "lemma": "habiter",
+      "lesson": 3,
+      "group": "1er groupe",
+      "reflexive": false,
+      "h_muet": true,
+      "note": "h muet：j'habite。",
+      "forms": [
+        "habite",
+        "habites",
+        "habite",
+        "habitons",
+        "habitez",
+        "habitent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "faire",
+      "lemma": "faire",
+      "lesson": 3,
+      "group": "3e groupe",
+      "reflexive": false,
+      "note": "vous faites、nous faisons 不规则。",
+      "forms": [
+        "fais",
+        "fais",
+        "fait",
+        "faisons",
+        "faites",
+        "font"
+      ],
+      "source": "canonical",
+      "verb_group": 3,
+      "is_common": true
+    },
+    {
+      "id": "rencontrer",
+      "lemma": "rencontrer",
+      "lesson": 3,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "rencontre",
+        "rencontres",
+        "rencontre",
+        "rencontrons",
+        "rencontrez",
+        "rencontrent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "avoir",
+      "lemma": "avoir",
+      "lesson": 3,
+      "group": "3e groupe",
+      "reflexive": false,
+      "note": "j'ai（省音由系统显示）。",
+      "forms": [
+        "ai",
+        "as",
+        "a",
+        "avons",
+        "avez",
+        "ont"
+      ],
+      "source": "canonical",
+      "verb_group": 3,
+      "is_common": true
+    },
+    {
+      "id": "presenter",
+      "lemma": "présenter",
+      "lesson": 4,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "présente",
+        "présentes",
+        "présente",
+        "présentons",
+        "présentez",
+        "présentent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "se_presenter",
+      "lemma": "se présenter",
+      "lesson": 4,
+      "group": "1er groupe",
+      "reflexive": true,
+      "forms": [
+        "me présente",
+        "te présentes",
+        "se présente",
+        "nous présentons",
+        "vous présentez",
+        "se présentent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "voyager",
+      "lemma": "voyager",
+      "lesson": 4,
+      "group": "1er groupe",
+      "reflexive": false,
+      "note": "-ger 动词：nous voyageons。",
+      "forms": [
+        "voyage",
+        "voyages",
+        "voyage",
+        "voyageons",
+        "voyagez",
+        "voyagent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "vouloir",
+      "lemma": "vouloir",
+      "lesson": 4,
+      "group": "3e groupe",
+      "reflexive": false,
+      "forms": [
+        "veux",
+        "veux",
+        "veut",
+        "voulons",
+        "voulez",
+        "veulent"
+      ],
+      "source": "canonical",
+      "verb_group": 3,
+      "is_common": true
+    },
+    {
+      "id": "connaitre",
+      "lemma": "connaître",
+      "lesson": 4,
+      "group": "3e groupe",
+      "reflexive": false,
+      "note": "il connaît 带 circumflexe；重音错误判错。",
+      "forms": [
+        "connais",
+        "connais",
+        "connaît",
+        "connaissons",
+        "connaissez",
+        "connaissent"
+      ],
+      "source": "canonical",
+      "verb_group": 3,
+      "is_common": false
+    },
+    {
+      "id": "chercher",
+      "lemma": "chercher",
+      "lesson": 4,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "cherche",
+        "cherches",
+        "cherche",
+        "cherchons",
+        "cherchez",
+        "cherchent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "apprendre",
+      "lemma": "apprendre",
+      "lesson": 4,
+      "group": "3e groupe",
+      "reflexive": false,
+      "forms": [
+        "apprends",
+        "apprends",
+        "apprend",
+        "apprenons",
+        "apprenez",
+        "apprennent"
+      ],
+      "source": "canonical",
+      "verb_group": 3,
+      "is_common": true
+    },
+    {
+      "id": "pratiquer",
+      "lemma": "pratiquer",
+      "lesson": 5,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "pratique",
+        "pratiques",
+        "pratique",
+        "pratiquons",
+        "pratiquez",
+        "pratiquent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "lire",
+      "lemma": "lire",
+      "lesson": 5,
+      "group": "3e groupe",
+      "reflexive": false,
+      "forms": [
+        "lis",
+        "lis",
+        "lit",
+        "lisons",
+        "lisez",
+        "lisent"
+      ],
+      "source": "canonical",
+      "verb_group": 3,
+      "is_common": true
+    },
+    {
+      "id": "jouer",
+      "lemma": "jouer",
+      "lesson": 5,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "joue",
+        "joues",
+        "joue",
+        "jouons",
+        "jouez",
+        "jouent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "dormir",
+      "lemma": "dormir",
+      "lesson": 5,
+      "group": "3e groupe",
+      "reflexive": false,
+      "forms": [
+        "dors",
+        "dors",
+        "dort",
+        "dormons",
+        "dormez",
+        "dorment"
+      ],
+      "source": "canonical",
+      "verb_group": 3,
+      "is_common": false
+    },
+    {
+      "id": "proposer",
+      "lemma": "proposer",
+      "lesson": 5,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "propose",
+        "proposes",
+        "propose",
+        "proposons",
+        "proposez",
+        "proposent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "concerner",
+      "lemma": "concerner",
+      "lesson": 5,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "concerne",
+        "concernes",
+        "concerne",
+        "concernons",
+        "concernez",
+        "concernent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "se_tutoyer",
+      "lemma": "se tutoyer",
+      "lesson": 5,
+      "group": "1er groupe",
+      "reflexive": true,
+      "note": "-yer 动词：je me tutoie，nous nous tutoyons。",
+      "forms": [
+        "me tutoie",
+        "te tutoies",
+        "se tutoie",
+        "nous tutoyons",
+        "vous tutoyez",
+        "se tutoient"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "dire",
+      "lemma": "dire",
+      "lesson": 6,
+      "group": "3e groupe",
+      "reflexive": false,
+      "note": "vous dites 不规则。",
+      "forms": [
+        "dis",
+        "dis",
+        "dit",
+        "disons",
+        "dites",
+        "disent"
+      ],
+      "source": "canonical",
+      "verb_group": 3,
+      "is_common": true
+    },
+    {
+      "id": "voir",
+      "lemma": "voir",
+      "lesson": 6,
+      "group": "3e groupe",
+      "reflexive": false,
+      "forms": [
+        "vois",
+        "vois",
+        "voit",
+        "voyons",
+        "voyez",
+        "voient"
+      ],
+      "source": "canonical",
+      "verb_group": 3,
+      "is_common": true
+    },
+    {
+      "id": "gater",
+      "lemma": "gâter",
+      "lesson": 6,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "gâte",
+        "gâtes",
+        "gâte",
+        "gâtons",
+        "gâtez",
+        "gâtent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "partir",
+      "lemma": "partir",
+      "lesson": 6,
+      "group": "3e groupe",
+      "reflexive": false,
+      "forms": [
+        "pars",
+        "pars",
+        "part",
+        "partons",
+        "partez",
+        "partent"
+      ],
+      "source": "canonical",
+      "verb_group": 3,
+      "is_common": true
+    },
+    {
+      "id": "oublier",
+      "lemma": "oublier",
+      "lesson": 6,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "oublie",
+        "oublies",
+        "oublie",
+        "oublions",
+        "oubliez",
+        "oublient"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "penser",
+      "lemma": "penser",
+      "lesson": 6,
+      "group": "1er groupe",
+      "reflexive": false,
+      "forms": [
+        "pense",
+        "penses",
+        "pense",
+        "pensons",
+        "pensez",
+        "pensent"
+      ],
+      "source": "canonical",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "se_lever",
+      "lemma": "se lever",
+      "lesson": 3,
+      "group": "1er groupe",
+      "reflexive": true,
+      "supplementary": true,
+      "note": "e → è：je me lève；nous nous levons。",
+      "forms": [
+        "me lève",
+        "te lèves",
+        "se lève",
+        "nous levons",
+        "vous levez",
+        "se lèvent"
+      ],
+      "source": "supplementary",
+      "verb_group": 1,
+      "is_common": false
+    },
+    {
+      "id": "s_habiller",
+      "lemma": "s'habiller",
+      "lesson": 3,
+      "group": "1er groupe",
+      "reflexive": true,
+      "supplementary": true,
+      "note": "h muet：je m'habille。",
+      "forms": [
+        "m'habille",
+        "t'habilles",
+        "s'habille",
+        "nous habillons",
+        "vous habillez",
+        "s'habillent"
+      ],
+      "source": "supplementary",
+      "verb_group": 1,
+      "is_common": false
+    }
+  ]
+}

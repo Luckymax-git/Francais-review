@@ -1,0 +1,37 @@
+# 个人数据库、备份与密钥（严禁上传 GitHub）
+backups/
+web/data/backups/
+web/data/*.db
+web/data/*.db-wal
+web/data/*.db-shm
+web/data/*.db.backup*
+web/data/.master.key
+.env
+.env.*
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+
+# 大型 TTS 模型、音频缓存与 Python 虚拟环境
+web/data/audio_cache/
+web/data/tts_models/
+web/.tts-venv/
+web/logs/
+scripts/__pycache__/
+
+# 构建产物、移动端原生构建与编辑器缓存
+node_modules/
+dist/
+mobile/node_modules/
+mobile/www/
+mobile/android/app/build/
+mobile/android/.gradle/
+mobile/android/local.properties
+.zcode/
+.chrome-profile*/
+shots/
+=
+.DS_Store
+Thumbs.db
+*.log

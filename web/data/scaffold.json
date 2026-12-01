@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "note": "封闭类脚手架白名单。这些词永远可以出现在题干、选项、例句中，不参与词表超纲检查；普通实词不在其中。",
+  "categories": {
+    "determiners": ["le", "la", "les", "l", "un", "une", "des", "du", "de", "d", "au", "aux", "à", "ce", "cet", "cette", "ces", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses", "notre", "nos", "votre", "vos", "leur", "leurs", "quel", "quelle", "quels", "quelles", "chaque", "quelques", "plusieurs", "tout", "toute", "toutes", "aucun", "aucune"],
+    "pronouns": ["je", "j", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "me", "m", "te", "t", "se", "s", "moi", "toi", "lui", "leur", "y", "en", "ce", "c", "ça", "cela", "celui", "celle", "ceux", "qui", "que", "qu", "quoi", "dont", "où"],
+    "negation": ["ne", "n", "pas", "plus", "jamais", "rien", "personne"],
+    "conjunctions": ["et", "ou", "mais", "donc", "or", "ni", "car", "parce", "si", "quand", "comme", "lorsque", "puisque", "que", "qu"],
+    "prepositions": ["à", "de", "d", "en", "dans", "sur", "sous", "avec", "sans", "pour", "par", "chez", "entre", "vers", "avant", "après", "depuis", "pendant", "contre", "parmi", "malgré", "jusqu", "jusque"],
+    "question_words": ["comment", "pourquoi", "quand", "combien", "quel", "quelle", "qui", "que", "quoi", "où"],
+    "numbers": ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf", "vingt", "trente", "quarante", "cinquante", "soixante", "cent", "mille"],
+    "interjections": ["oui", "non", "si", "voilà", "voici"],
+    "classroom_phrases": ["s'il vous plaît", "s'il te plaît", "il y a", "n'est-ce pas", "est-ce que", "qu'est-ce que", "qu'est-ce qu'", "c'est-à-dire"]
+  }
+}

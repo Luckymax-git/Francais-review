@@ -1,0 +1,659 @@
+/** 设置：每日上限、课程解锁、LLM/隐私、数据导入导出、开发者选项。 */
+import { api, getAuthHeaders, getConnectionConfig, post, resolveApiUrl } from '../api.js';
+import { el, icon, pageHead, toast, confirmDialog, createDropdown } from '../ui.js';
+import { renderAudioBar, stopActiveAudio, clearPrimaryAudio } from '../audio.js';
+import {
+  applyWebHotUpdate, checkForAppUpdate, isNativeApp, loadMobileConfig, openConnectionModal,
+} from '../mobile-bridge.js';
+
+export class SettingsView {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.container = null;
+    this.busy = false;
+    this.voiceDropdown = null;
+    this.rateDropdown = null;
+    this.engineDropdown = null;
+    this.retentionDropdown = null;
+  }
+
+  async mount(container) {
+    this.container = container;
+    this.render();
+  }
+
+  unmount() {
+    this.voiceDropdown?.destroy();
+    this.rateDropdown?.destroy();
+    this.engineDropdown?.destroy();
+    this.retentionDropdown?.destroy();
+    this.voiceDropdown = null;
+    this.rateDropdown = null;
+    this.engineDropdown = null;
+    this.retentionDropdown = null;
+    stopActiveAudio();
+    clearPrimaryAudio();
+  }
+
+  get settings() {
+    return this.ctx.state.bootstrap.settings;
+  }
+
+  async save(patch, { silent = false } = {}) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const { data } = await post('/api/settings', patch);
+      this.ctx.state.bootstrap.settings = data.settings;
+      if (!silent) toast('设置已保存', { type: 'ok' });
+      if (patch.debug_enabled !== undefined) this.ctx.onDebugChange?.(Boolean(data.settings.debug_enabled));
+      this.syncLabels();
+    } catch (error) {
+      toast(error.message, { type: 'err' });
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  syncLabels() {
+    for (const node of this.container.querySelectorAll('[data-setting-label]')) {
+      const key = node.dataset.settingLabel;
+      node.textContent = this.settings[key] ? '已开启' : '已关闭';
+    }
+  }
+
+  numberField({ key, label, desc = '', min, max }) {
+    const value = this.settings[key];
+    const input = el('input', {
+      class: 'number-input', type: 'number', min, max, step: '1', value,
+      'aria-label': label,
+      onchange: (event) => {
+        const next = Number(event.target.value);
+        if (!Number.isFinite(next)) return;
+        this.save({ [key]: next }, { silent: true });
+      },
+    });
+    return el('div', { class: 'field-row' },
+      el('div', {},
+        el('div', { class: 'field-label' }, label),
+        desc ? el('div', { class: 'field-desc' }, desc) : null,
+      ),
+      el('div', { class: 'field-control' }, input),
+    );
+  }
+
+  lessons() {
+    const lessons = this.ctx.state.bootstrap.lessons;
+    return el('div', {},
+      ...lessons.map((lesson) => el('div', { class: `lesson-row ${lesson.unlocked ? 'unlocked' : ''}` },
+        el('div', { class: 'lesson-num' }, String(lesson.id)),
+        el('div', { class: 'lesson-main' },
+          el('div', { class: 'lesson-title' }, `${lesson.title} · ${lesson.theme}`),
+          el('div', { class: 'lesson-sub' },
+            lesson.preset_known
+              ? `熟词 · ${lesson.known} / ${lesson.word_count} · 可自由造句 · 已解锁`
+              : `${lesson.introduced} / ${lesson.word_count} 已学 · 进度 ${lesson.progress}% · ${lesson.unlocked ? '已解锁' : '未解锁'}`),
+        ),
+        el('div', { class: 'lesson-progress' },
+          el('div', { class: 'progress-track' }, el('div', { class: 'progress-fill', style: `width:${lesson.progress}%` })),
+          el('div', { class: 'lesson-pct' }, `${lesson.progress}%`),
+        ),
+        lesson.preset_known
+          ? el('span', { class: 'badge badge-l1' }, '熟词')
+          : lesson.unlocked
+            ? el('span', { class: 'badge badge-ok' }, el('span', { html: icon('unlock', 13) }), '已解锁')
+            : el('button', {
+              class: 'btn btn-sm', type: 'button',
+              onclick: () => this.unlock(lesson),
+            }, '手动解锁'),
+      )),
+    );
+  }
+
+  async unlock(lesson) {
+    const ok = await confirmDialog({
+      title: `解锁${lesson.title}？`,
+      body: '手动解锁只代表可以排新词，不代表已掌握。之后仍可按顺序学习。',
+      confirmLabel: '解锁',
+    });
+    if (!ok) return;
+    try {
+      const { data } = await post(`/api/lessons/${lesson.id}/unlock`, {});
+      this.ctx.state.bootstrap.lessons = data.lessons;
+      toast(`${lesson.title} 已解锁`, { type: 'ok' });
+      this.render();
+    } catch (error) {
+      toast(error.message, { type: 'err' });
+    }
+  }
+
+  async exportData() {
+    try {
+      const res = await fetch(resolveApiUrl('/api/export'), { headers: getAuthHeaders() });
+      if (!res.ok) throw new Error('导出失败');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `francais-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('备份已下载', { type: 'ok' });
+    } catch (error) {
+      toast(error.message, { type: 'err' });
+    }
+  }
+
+  async importData(file) {
+    if (!file) return;
+    const ok = await confirmDialog({
+      title: '导入备份？',
+      body: '导入会覆盖当前进度、错题、生成题和设置。建议先导出一份当前备份。',
+      confirmLabel: '选择文件并覆盖',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const text = await file.text();
+      const payload = JSON.parse(text);
+      const { data } = await post('/api/import', payload);
+      this.ctx.state.bootstrap = data;
+      this.ctx.cache = {};
+      toast('导入完成', { type: 'ok' });
+      this.ctx.renderAll?.();
+    } catch (error) {
+      toast(`导入失败：${error.message}`, { type: 'err', timeout: 6000 });
+    }
+  }
+
+  async resetProgress() {
+    const first = await confirmDialog({
+      title: '重置全部学习进度？',
+      body: '会删除所有单词状态、复习记录、答题记录和活动作答记录，并恢复到初始状态（前四课熟词、第 5、6 课开放）。此操作不可撤销。',
+      confirmLabel: '继续',
+      danger: true,
+    });
+    if (!first) return;
+    const second = await confirmDialog({
+      title: '再次确认',
+      body: '最后确认：真的要清空所有进度吗？建议先导出备份。',
+      confirmLabel: '确认清空',
+      danger: true,
+    });
+    if (!second) return;
+    try {
+      const { data } = await post('/api/reset', { confirm: 'RESET' });
+      this.ctx.state.bootstrap = data;
+      this.ctx.cache = {};
+      toast('进度已重置', { type: 'ok' });
+      this.ctx.renderAll?.();
+    } catch (error) {
+      toast(error.message, { type: 'err' });
+    }
+  }
+
+  async saveKey(input) {
+    const value = (input?.value || '').trim();
+    if (!value) {
+      toast('输入为空，不修改已有 Key。');
+      return;
+    }
+    try {
+      const { data } = await post('/api/llm/key', { api_key: value });
+      this.ctx.state.bootstrap.llm = data.llm;
+      if (input) input.value = '';
+      toast(data.changed ? 'API Key 已保存（只存后端加密存储）' : '未修改', { type: 'ok' });
+      this.render();
+    } catch (error) {
+      toast(`保存失败：${error.message}${error.requestId ? `（ID …${String(error.requestId).slice(-8)}）` : ''}`, {
+        type: 'err', timeout: 6500,
+      });
+    }
+  }
+
+  async testKey() {
+    if (this.keyBusy) return;
+    this.keyBusy = true;
+    toast('正在测试连接…');
+    try {
+      const { data } = await post('/api/llm/test', {});
+      this.ctx.state.bootstrap.llm = data.llm;
+      if (data.ok) toast(`连接成功${data.mock ? '（模拟模式）' : ''} · ${data.latency_ms ?? 0} ms`, { type: 'ok' });
+      else toast(`连接失败：${data.error_type || 'unknown'}`, { type: 'err', timeout: 5000 });
+      this.render();
+    } catch (error) {
+      toast(error.message, { type: 'err' });
+    } finally {
+      this.keyBusy = false;
+    }
+  }
+
+  async deleteKey() {
+    const first = await confirmDialog({
+      title: '删除 API Key？',
+      body: '删除后 LLM 功能会显示“未配置 API Key”，但单词、变位和种子题库仍可用。',
+      confirmLabel: '继续',
+      danger: true,
+    });
+    if (!first) return;
+    const second = await confirmDialog({
+      title: '再次确认删除',
+      body: '删除后需要重新输入 Key 才能恢复 LLM 功能。',
+      confirmLabel: '确认删除',
+      danger: true,
+    });
+    if (!second) return;
+    try {
+      const { data } = await api('/api/llm/key', { method: 'DELETE', body: { confirm: 'DELETE' } });
+      this.ctx.state.bootstrap.llm = data.llm;
+      toast('API Key 已删除', { type: 'ok' });
+      this.render();
+    } catch (error) {
+      toast(error.message, { type: 'err' });
+    }
+  }
+
+  keySection(llm) {
+    const keyInput = el('input', {
+      class: 'text-input',
+      type: 'password',
+      autocomplete: 'off',
+      spellcheck: 'false',
+      placeholder: llm.has_key ? '已配置；输入新 Key 以替换' : '粘贴 API Key（只保存到后端）',
+      'aria-label': 'API Key',
+    });
+    const toggle = el('button', { class: 'btn btn-sm', type: 'button', 'aria-label': '显示或隐藏当前输入' }, '显示');
+    toggle.addEventListener('click', () => {
+      const show = keyInput.type === 'password';
+      keyInput.type = show ? 'text' : 'password';
+      toggle.textContent = show ? '隐藏' : '显示';
+      keyInput.focus();
+    });
+    const saveBtn = el('button', { class: 'btn btn-primary', type: 'button', onclick: () => this.saveKey(keyInput) }, '保存 Key');
+    const testBtn = el('button', { class: 'btn', type: 'button', onclick: () => this.testKey() }, '测试连接');
+    const deleteBtn = el('button', {
+      class: 'btn btn-danger', type: 'button', onclick: () => this.deleteKey(),
+      disabled: !(llm.has_key && llm.key_source === 'settings'),
+      title: llm.key_source === 'env' ? '环境变量中的 Key 需要在后端配置中移除' : '删除设置页保存的 Key',
+    }, '删除 Key');
+
+    const statusText = llm.has_key
+      ? `已配置 · ${llm.key_source === 'settings' ? '设置页保存' : '环境变量'}${llm.key_hint ? ` · ${llm.key_hint}` : ''}`
+      : '未配置 API Key';
+
+    return el('div', {},
+      el('div', { class: 'field-row' },
+        el('div', {},
+          el('div', { class: 'field-label' }, 'API Key'),
+          el('div', { class: 'field-desc' }, statusText),
+        ),
+        el('span', { class: llm.has_key ? 'badge badge-ok' : 'badge badge-partial' }, llm.has_key ? '已配置' : '未配置'),
+      ),
+      el('div', { class: 'key-row' },
+        keyInput,
+        toggle,
+      ),
+      el('div', { class: 'row', style: 'margin-top:10px' },
+        saveBtn, testBtn, deleteBtn,
+      ),
+      el('div', { class: 'prompt-hint', style: 'margin-top:10px' },
+        el('span', {}, '密钥只保存在后端 SQLite 加密存储中；前端不回显、不写 localStorage/sessionStorage、不进入日志和导出文件。'),
+      ),
+    );
+  }
+
+  render() {
+    const s = this.settings;
+    const llm = this.ctx.state.bootstrap.llm;
+    const tts = this.ctx.state.bootstrap.tts || { available: false };
+    const debug = this.ctx.state.bootstrap.debug;
+
+    this.voiceDropdown?.destroy();
+    this.rateDropdown?.destroy();
+    this.engineDropdown?.destroy();
+    this.retentionDropdown?.destroy();
+    this.engineDropdown = createDropdown({
+      value: s.srs_engine || 'fsrs',
+      ariaLabel: '记忆调度引擎',
+      options: [
+        { value: 'fsrs', label: 'FSRS-Lite 记忆曲线（推荐）' },
+        { value: 'legacy', label: '经典固定间隔' },
+      ],
+      onChange: (value) => this.save({ srs_engine: value }),
+    });
+    this.retentionDropdown = createDropdown({
+      value: String(s.fsrs_retention ?? 0.88),
+      ariaLabel: '目标记忆保留率',
+      options: [
+        { value: '0.85', label: '85% · 省时轻量' },
+        { value: '0.88', label: '88% · 平衡推荐' },
+        { value: '0.92', label: '92% · 高牢固' },
+      ],
+      onChange: (value) => this.save({ fsrs_retention: Number(value) }),
+    });
+    this.voiceDropdown = createDropdown({
+      value: s.tts_voice || 'denise',
+      ariaLabel: '朗读声线',
+      options: [
+        { value: 'denise', label: 'Denise · 标准法语女声（推荐）' },
+        { value: 'henri', label: 'Henri · 标准法语男声' },
+        { value: 'eloise', label: 'Éloïse · 轻柔法语女声' },
+      ],
+      onChange: (value) => this.save({ tts_voice: value }),
+    });
+    this.rateDropdown = createDropdown({
+      value: String(s.tts_rate ?? 1),
+      ariaLabel: '默认朗读语速',
+      options: [
+        { value: '0.65', label: '0.65x · 精听慢速' },
+        { value: '0.8', label: '0.80x · 教学慢速（原生合成）' },
+        { value: '1', label: '1.00x · 标准常速' },
+        { value: '1.15', label: '1.15x · 进阶流利' },
+      ],
+      onChange: (value) => this.save({ tts_rate: Number(value) }),
+    });
+    const sampleAudioBar = tts.available
+      ? renderAudioBar({
+        text: 'Bonjour ! Un ami, l’université et les haricots verts.',
+        autoPlay: false,
+        compact: true,
+        primary: true,
+        label: '试听当前声线',
+        ctx: this.ctx,
+        onRateChange: (r) => this.save({ tts_rate: r }, { silent: true }),
+      })
+      : null;
+
+    const body = el('div', { class: 'page' },
+      pageHead({
+        eyebrow: '设置',
+        title: '学习设置',
+      }),
+
+      el('section', { class: 'card settings-section' },
+        el('h2', { class: 'section-title' }, '每日目标与记忆调度'),
+        this.numberField({ key: 'daily_new_limit', label: '每日新词软目标', desc: '建议 5–40（达标不拦截继续学习与课后摸底）', min: 1, max: 100 }),
+        this.numberField({ key: 'daily_review_limit', label: '每日复习目标', min: 1, max: 300 }),
+        this.numberField({ key: 'daily_sprint_goal', label: '每日微冲刺目标', desc: '建议 3–6 次，每次 2–10 分钟，用碎片时间点亮每日能量条', min: 1, max: 20 }),
+        this.numberField({ key: 'session_limit', label: '单次默认词数', min: 5, max: 100 }),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '记忆调度引擎'),
+            el('div', { class: 'field-desc' }, 'FSRS-Lite 结合稳定性与切屏抗噪耗时自动排期'),
+          ),
+          el('div', { class: 'field-control' }, this.engineDropdown.node),
+        ),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '目标记忆保留率'),
+            el('div', { class: 'field-desc' }, '越高复习越密集，88% 适合碎片化长效记忆'),
+          ),
+          el('div', { class: 'field-control' }, this.retentionDropdown.node),
+        ),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '首遇语境探索'),
+            el('div', { class: 'field-desc' }, '遇到有真线索例句的新词时先在句中高亮猜词义，再脱离句子校验（无句词自动回退词卡）'),
+          ),
+          el('label', { class: 'switch' },
+            el('input', {
+              type: 'checkbox', checked: s.discover_first_encounter !== false,
+              onchange: (event) => this.save({ discover_first_encounter: event.target.checked }),
+            }),
+            el('span', { class: 'switch-track' }),
+            el('span', { dataset: { settingLabel: 'discover_first_encounter' } }, s.discover_first_encounter !== false ? '已开启' : '已关闭'),
+          ),
+        ),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '复习前四课基础词'),
+          ),
+          el('label', { class: 'switch' },
+            el('input', {
+              type: 'checkbox', checked: Boolean(s.review_known_lessons),
+              onchange: (event) => this.save({ review_known_lessons: event.target.checked }),
+            }),
+            el('span', { class: 'switch-track' }),
+            el('span', { dataset: { settingLabel: 'review_known_lessons' } }, s.review_known_lessons ? '已开启' : '已关闭'),
+          ),
+        ),
+      ),
+
+      el('section', { class: 'card settings-section' },
+        el('h2', { class: 'section-title' }, '语音与输入'),
+        el('p', { class: 'section-desc' },
+          tts.available
+            ? `已缓存 ${tts.cache_files ?? 0} 个单词永久音频 · 句子 LRU 池 ${tts.sentence_cache?.files ?? 0}/${tts.sentence_cache?.max_files ?? 300}`
+            : '未检测到本地语音环境'),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '法语朗读声线'),
+          ),
+          el('div', { class: 'field-control' }, this.voiceDropdown.node),
+        ),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '默认朗读语速'),
+          ),
+          el('div', { class: 'field-control' }, this.rateDropdown.node),
+        ),
+        sampleAudioBar ? el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '试听效果'),
+          ),
+          el('div', { class: 'field-control' }, sampleAudioBar),
+        ) : null,
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '自动朗读法语'),
+          ),
+          el('label', { class: 'switch' },
+            el('input', {
+              type: 'checkbox', checked: s.audio_autoplay !== false,
+              onchange: (event) => this.save({ audio_autoplay: event.target.checked }),
+            }),
+            el('span', { class: 'switch-track' }),
+            el('span', { dataset: { settingLabel: 'audio_autoplay' } }, s.audio_autoplay !== false ? '已开启' : '已关闭'),
+          ),
+        ),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '物理键盘重音快捷输入（零冲突）'),
+            el('div', { class: 'field-desc' }, 'e/→é  e\\→è  a\\→à  e^→ê  c/→ç  oe/→œ（或 Alt+e/a/u/c），不影响省音符与逗号'),
+          ),
+          el('label', { class: 'switch' },
+            el('input', {
+              type: 'checkbox', checked: (s.keyboard_shortcuts ?? s.accent_shortcuts) !== false,
+              onchange: (event) => this.save({ keyboard_shortcuts: event.target.checked, accent_shortcuts: event.target.checked }),
+            }),
+            el('span', { class: 'switch-track' }),
+            el('span', { dataset: { settingLabel: 'keyboard_shortcuts' } }, (s.keyboard_shortcuts ?? s.accent_shortcuts) !== false ? '已开启' : '已关闭'),
+          ),
+        ),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '答错主动重输确认'),
+            el('div', { class: 'field-desc' }, '短文本拼写答错后先对照差异重输一遍正确形式，再进入下一题（仍可单题跳过）'),
+          ),
+          el('label', { class: 'switch' },
+            el('input', {
+              type: 'checkbox', checked: s.type_to_confirm !== false,
+              onchange: (event) => this.save({ type_to_confirm: event.target.checked }),
+            }),
+            el('span', { class: 'switch-track' }),
+            el('span', { dataset: { settingLabel: 'type_to_confirm' } }, s.type_to_confirm !== false ? '已开启' : '已关闭'),
+          ),
+        ),
+      ),
+
+      el('section', { class: 'card settings-section' },
+        el('h2', { class: 'section-title' }, '课程解锁'),
+        this.lessons(),
+      ),
+
+      el('section', { class: 'card settings-section' },
+        el('h2', { class: 'section-title' }, 'AI 与 API Key'),
+        el('p', { class: 'section-desc' },
+          !llm.has_key
+            ? '未配置 API Key（自由造句与 AI 扩展题暂不可用）'
+            : `当前模型：${llm.model}${llm.mode === 'mock' ? '（模拟模式）' : ''}`),
+        this.keySection(llm),
+        el('div', { class: 'radio-group', style: 'margin-top:18px' },
+          el('label', { class: 'radio-option' },
+            el('input', {
+              type: 'radio', name: 'llm_mode', value: 'auto', checked: s.llm_mode === 'auto',
+              onchange: () => this.save({ llm_mode: 'auto' }),
+            }),
+            el('span', {}, el('strong', {}, '自动使用 AI（默认）')),
+          ),
+          el('label', { class: 'radio-option' },
+            el('input', {
+              type: 'radio', name: 'llm_mode', value: 'disabled', checked: s.llm_mode === 'disabled',
+              onchange: () => this.save({ llm_mode: 'disabled' }),
+            }),
+            el('span', {}, el('strong', {}, '仅本地，不调用 AI')),
+          ),
+        ),
+        llm.privacy ? el('div', { class: 'prompt-hint', style: 'margin-top:14px' },
+          el('span', {}, llm.privacy)) : null,
+      ),
+
+      el('section', { class: 'card settings-section' },
+        el('h2', { class: 'section-title' }, '数据'),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '导出备份'),
+          ),
+          el('button', { class: 'btn', type: 'button', onclick: () => this.exportData() },
+            el('span', { html: icon('download', 16) }), '导出 JSON'),
+        ),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '导入备份'),
+          ),
+          el('label', { class: 'btn', for: 'import-file' },
+            el('span', { html: icon('upload', 16) }), '选择文件'),
+        ),
+        el('input', {
+          class: 'file-input', type: 'file', id: 'import-file', accept: '.json,application/json',
+          onchange: (event) => { this.importData(event.target.files?.[0]); event.target.value = ''; },
+        }),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '重置进度'),
+            el('div', { class: 'field-desc' }, '清空学习记录并恢复初始进度。'),
+          ),
+          el('button', { class: 'btn btn-danger', type: 'button', onclick: () => this.resetProgress() },
+            el('span', { html: icon('trash', 16) }), '重置进度'),
+        ),
+      ),
+
+      el('section', { class: 'card settings-section' },
+        el('h2', { class: 'section-title' }, '开发者选项'),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '显示调试抽屉'),
+            el('div', { class: 'field-desc' },
+              debug.server_enabled ? '后端调试已开启' : '后端调试未开启'),
+          ),
+          el('label', { class: 'switch' },
+            el('input', {
+              type: 'checkbox', checked: Boolean(s.debug_enabled),
+              onchange: (event) => this.save({ debug_enabled: event.target.checked }),
+            }),
+            el('span', { class: 'switch-track' }),
+            el('span', { dataset: { settingLabel: 'debug_enabled' } }, s.debug_enabled ? '已开启' : '已关闭'),
+          ),
+        ),
+        el('div', { class: 'field-row' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '内容覆盖'),
+            el('div', { class: 'field-desc' },
+              `词条 ${this.ctx.state.bootstrap.content.words_total} · 选词 ${this.ctx.state.bootstrap.content.cloze_items} · 连词 ${this.ctx.state.bootstrap.content.word_order_items}`),
+          ),
+          el('a', { class: 'btn btn-sm', href: '?debug=1' }, '打开调试页'),
+        ),
+      ),
+
+      this.cloudMobileSection(),
+    );
+
+    this.container.replaceChildren(body);
+  }
+
+  cloudMobileSection() {
+    const conn = getConnectionConfig();
+    const versionDesc = el('p', { class: 'section-desc' },
+      `当前连接：${conn.baseUrl || '本机同源'} · 口令：${conn.token ? '已配置' : '未设置'}`);
+    const updateStatus = el('div', { class: 'small muted', style: 'margin-top:8px' }, '');
+    const actionWrap = el('div', { class: 'row', style: 'gap:8px;margin-top:10px;flex-wrap:wrap' });
+
+    loadMobileConfig().then((cfg) => {
+      if (!versionDesc.isConnected) return;
+      versionDesc.textContent = `当前连接：${conn.baseUrl || '本机同源'} · 口令：${conn.token ? '已配置' : '未设置'} · 前端 v${cfg.webVersion}${isNativeApp() ? ` · 原生壳 v${cfg.nativeVersion}` : ''}`;
+    }).catch(() => {});
+
+    const checkBtn = el('button', {
+      class: 'btn btn-sm',
+      type: 'button',
+      onclick: async () => {
+        updateStatus.textContent = '正在从 GitHub Releases 检查更新…';
+        actionWrap.replaceChildren();
+        const res = await checkForAppUpdate({ silent: false });
+        if (res.kind === 'up_to_date') {
+          updateStatus.textContent = `✓ 已是最新版本 (v${res.manifest.webVersion})`;
+        } else if (res.kind === 'web') {
+          const kb = ((res.manifest.sizeBytes || 0) / 1024).toFixed(1);
+          updateStatus.textContent = `发现前端热更新 v${res.manifest.webVersion}（${kb} KB）${res.manifest.changelog ? `：${res.manifest.changelog}` : ''}`;
+          actionWrap.replaceChildren(el('button', {
+            class: 'btn btn-primary btn-sm',
+            type: 'button',
+            onclick: async () => {
+              try {
+                await applyWebHotUpdate(res.manifest);
+              } catch (err) {
+                toast(`热更新失败：${err.message}`, { type: 'err' });
+              }
+            },
+          }, '立即下载并热更新'));
+        } else if (res.kind === 'apk') {
+          updateStatus.textContent = `发现大版本更新 APK v${res.manifest.nativeVersion}，需要下载安装最新安装包。`;
+          actionWrap.replaceChildren(el('a', {
+            class: 'btn btn-primary btn-sm',
+            href: res.manifest.apkUrl,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+          }, `下载 APK v${res.manifest.nativeVersion}`));
+        } else if (res.kind === 'unconfigured') {
+          updateStatus.textContent = '当前尚未绑定 GitHub Releases 更新仓库。';
+        }
+      },
+    }, '检查客户端更新');
+
+    return el('section', { class: 'card settings-section' },
+      el('h2', { class: 'section-title' }, '云端连接与客户端更新'),
+      versionDesc,
+      el('div', { class: 'field-row' },
+        el('div', {},
+          el('div', { class: 'field-label' }, '服务器地址与访问口令'),
+          el('div', { class: 'field-desc' }, '配置 Fly.io 云端地址与 APP_ACCESS_TOKEN，手机与电脑共用同一学习进度。'),
+        ),
+        el('button', {
+          class: 'btn btn-sm', type: 'button',
+          onclick: () => openConnectionModal({ ctx: this.ctx, onSaved: () => this.ctx.refreshBootstrap() }),
+        }, '配置连接'),
+      ),
+      el('div', { class: 'field-row' },
+        el('div', {},
+          el('div', { class: 'field-label' }, '分层自动更新（GitHub Releases）'),
+          el('div', { class: 'field-desc' }, '小更新仅下载几十 KB 热更包；底层大更新引导下载新版 APK。'),
+        ),
+        checkBtn,
+      ),
+      updateStatus,
+      actionWrap,
+    );
+  }
+}

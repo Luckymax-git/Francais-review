@@ -1,0 +1,8 @@
+{
+  "appId": "com.francais.review",
+  "appName": "法语复习",
+  "nativeVersion": "1.0.0",
+  "minNativeVersion": "1.0.0",
+  "githubRepo": "Luckymax-git/Francais-review",
+  "changelog": "Initial release with Fly.io cloud sync and two-tier OTA updates."
+}

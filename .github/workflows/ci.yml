@@ -1,0 +1,28 @@
+name: CI Quality Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run sanitization preflight
+        run: node scripts/git-preflight.mjs
+
+      - name: Validate curriculum content & sentence bank
+        run: npm --prefix web run validate
+
+      - name: Run full test suite (all 40 test files)
+        run: npm --prefix web test

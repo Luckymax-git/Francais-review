@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "note": "课次与语法范围。bank 中的句子必须只使用当前课已解锁的 grammar_tags。",
+  "lessons": [
+    {
+      "id": 1,
+      "title": "第 1 课",
+      "theme": "Bonjour ! 你好",
+      "summary": "问候、自我介绍、课堂用语",
+      "grammar_tags": ["greetings", "classroom", "present", "articles", "gender_number", "questions", "negation", "subject_pronouns", "fixed_expression"],
+      "unlock_order": 1
+    },
+    {
+      "id": 2,
+      "title": "第 2 课",
+      "theme": "Je suis… 我是……",
+      "summary": "身份、国籍、职业、形容词性数配合",
+      "grammar_tags": ["greetings", "classroom", "present", "articles", "gender_number", "questions", "negation", "subject_pronouns", "fixed_expression", "possessive_adjectives", "adjective_agreement", "nationalities", "professions", "etre"],
+      "unlock_order": 2
+    },
+    {
+      "id": 3,
+      "title": "第 3 课",
+      "theme": "Vous habitez où ? 您住哪儿？",
+      "summary": "居住、地点、介绍他人",
+      "grammar_tags": ["greetings", "classroom", "present", "articles", "gender_number", "questions", "negation", "subject_pronouns", "fixed_expression", "possessive_adjectives", "adjective_agreement", "nationalities", "professions", "etre", "prepositions", "place", "age"],
+      "unlock_order": 3
+    },
+    {
+      "id": 4,
+      "title": "第 4 课",
+      "theme": "Se présenter 自我介绍",
+      "summary": "年龄、语言、兴趣、愿望",
+      "grammar_tags": ["greetings", "classroom", "present", "articles", "gender_number", "questions", "negation", "subject_pronouns", "fixed_expression", "possessive_adjectives", "adjective_agreement", "nationalities", "professions", "etre", "prepositions", "place", "age", "languages", "vouloir_pouvoir", "partitive_article"],
+      "unlock_order": 4
+    },
+    {
+      "id": 5,
+      "title": "第 5 课",
+      "theme": "Les loisirs 兴趣爱好",
+      "summary": "活动、频率、时间",
+      "grammar_tags": ["greetings", "classroom", "present", "articles", "gender_number", "questions", "negation", "subject_pronouns", "fixed_expression", "possessive_adjectives", "adjective_agreement", "nationalities", "professions", "etre", "prepositions", "place", "age", "languages", "vouloir_pouvoir", "partitive_article", "frequency", "activities", "jouer_a_de", "time"],
+      "unlock_order": 5
+    },
+    {
+      "id": 6,
+      "title": "第 6 课",
+      "theme": "La famille 家庭",
+      "summary": "家庭成员、描述、关系",
+      "grammar_tags": ["greetings", "classroom", "present", "articles", "gender_number", "questions", "negation", "subject_pronouns", "fixed_expression", "possessive_adjectives", "adjective_agreement", "nationalities", "professions", "etre", "prepositions", "place", "age", "languages", "vouloir_pouvoir", "partitive_article", "frequency", "activities", "jouer_a_de", "time", "family", "possessive_plural", "relative_qui"],
+      "unlock_order": 6
+    }
+  ]
+}

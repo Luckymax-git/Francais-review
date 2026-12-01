@@ -1,0 +1,40 @@
+# Fly.io 部署配置（详见 docs/FLY_DEPLOY_GUIDE.md）
+# 首次部署前请将下方 app 修改为你的全局唯一应用名，例如：francais-review-<你的昵称>
+app = 'francais-review-app'
+primary_region = 'sin'
+
+[build]
+  dockerfile = 'Dockerfile'
+
+[env]
+  APP_HOST = '0.0.0.0'
+  ALLOW_LAN = '1'
+  APP_PORT = '8123'
+  APP_DATA_DIR = '/data'
+  APP_DB = '/data/app.db'
+  APP_LOG_DIR = '/data/logs'
+  APP_TIMEZONE = 'Asia/Shanghai'
+
+[http_service]
+  internal_port = 8123
+  force_https = true
+  auto_stop_machines = 'suspend'
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ['app']
+
+  [[http_service.checks]]
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '10s'
+    method = 'GET'
+    path = '/api/health'
+
+[mounts]
+  source = 'francais_data'
+  destination = '/data'
+
+[[vm]]
+  memory = '512mb'
+  cpu_kind = 'shared'
+  cpus = 1

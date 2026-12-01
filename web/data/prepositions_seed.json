@@ -1,0 +1,1049 @@
+{
+  "version": 1,
+  "answer_set": [
+    "de",
+    "d'",
+    "du",
+    "de la",
+    "de l'",
+    "des",
+    "à",
+    "au",
+    "à la",
+    "à l'",
+    "aux",
+    "en",
+    "avec",
+    "dans",
+    "sur",
+    "pour",
+    "pendant",
+    "sous",
+    "chez",
+    "par",
+    "entre",
+    "vers",
+    "sans",
+    "avant",
+    "après",
+    "contre",
+    "depuis",
+    "malgré",
+    "selon"
+  ],
+  "note": "介词填空种子题库。每题恰好一个空，答案在固定集合内；why_unique 与 rejected 记录替换检查。",
+  "items": [
+    {
+      "id": "prep-001",
+      "sentence": "Je vais ___ travail.",
+      "answer": "au",
+      "zh": "我去上班。",
+      "target": "aller au travail",
+      "sense": "方向 / 目的地：à + le → au",
+      "difficulty": 1,
+      "why_unique": "空后是名词 travail（阳性单数），à + le 必须缩合为 au；其他允许答案代入后不成句或意思改变。",
+      "rejected": [
+        {
+          "answer": "de",
+          "reason": "不成句：Je vais de travail。"
+        },
+        {
+          "answer": "du",
+          "reason": "du travail 表示“一些工作”，与 aller 搭配不成立。"
+        },
+        {
+          "answer": "dans",
+          "reason": "dans travail 缺冠词，不成句。"
+        },
+        {
+          "answer": "en",
+          "reason": "en travail 表示“分娩中”，语义不同。"
+        }
+      ],
+      "contrast": "a_article",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 3
+    },
+    {
+      "id": "prep-002",
+      "sentence": "Il est ___ travail.",
+      "answer": "au",
+      "zh": "他在上班。",
+      "target": "être au travail",
+      "sense": "地点：à + le → au",
+      "difficulty": 1,
+      "why_unique": "être au travail 是固定地点表达；dans le travail 指“在工作中”，不合本句中文。",
+      "rejected": [
+        {
+          "answer": "de",
+          "reason": "不成句：Il est de travail。"
+        },
+        {
+          "answer": "dans",
+          "reason": "dans travail 缺冠词。"
+        },
+        {
+          "answer": "du",
+          "reason": "du travail 不能作 être 的地点补语。"
+        }
+      ],
+      "contrast": "a_article",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 3
+    },
+    {
+      "id": "prep-003",
+      "sentence": "Il y a beaucoup ___ fleurs dans le parc.",
+      "answer": "de",
+      "zh": "公园里有很多花。",
+      "target": "beaucoup de + 名词",
+      "sense": "数量表达：beaucoup de 后不加冠词",
+      "difficulty": 1,
+      "why_unique": "beaucoup 后接名词必须用 de；des 或 du 都不能与 beaucoup 直接连用。",
+      "rejected": [
+        {
+          "answer": "des",
+          "reason": "beaucoup des fleurs 不合语法。"
+        },
+        {
+          "answer": "du",
+          "reason": "fleurs 是阴性复数，du 性数不符。"
+        },
+        {
+          "answer": "d'",
+          "reason": "fleurs 以辅音开头，不能省音。"
+        }
+      ],
+      "contrast": "quantity_de",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 3
+    },
+    {
+      "id": "prep-004",
+      "sentence": "Il y a beaucoup ___ étudiants dans la classe.",
+      "answer": "d'",
+      "zh": "班里有很多大学生。",
+      "target": "beaucoup d' + 元音开头名词",
+      "sense": "数量表达 + 省音",
+      "difficulty": 2,
+      "why_unique": "beaucoup de 遇元音开头的 étudiants 必须省音为 d'；de 会留下元音冲突。",
+      "rejected": [
+        {
+          "answer": "de",
+          "reason": "de étudiants 元音冲突，必须省音。"
+        },
+        {
+          "answer": "des",
+          "reason": "beaucoup des étudiants 不合语法。"
+        },
+        {
+          "answer": "aux",
+          "reason": "语义与结构都不成立。"
+        }
+      ],
+      "contrast": "quantity_de",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 3
+    },
+    {
+      "id": "prep-005",
+      "sentence": "Il est ___ retard.",
+      "answer": "en",
+      "zh": "他迟到了。",
+      "target": "être en retard",
+      "sense": "固定表达：en retard",
+      "difficulty": 1,
+      "why_unique": "être en retard 是固定搭配；其余介词均不能与 retard 构成“迟到”。",
+      "rejected": [
+        {
+          "answer": "dans",
+          "reason": "dans le retard 不成句。"
+        },
+        {
+          "answer": "au",
+          "reason": "au retard 不成句。"
+        },
+        {
+          "answer": "à",
+          "reason": "à retard 缺冠词且不表示迟到。"
+        }
+      ],
+      "contrast": "fixed_en",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 3
+    },
+    {
+      "id": "prep-006",
+      "sentence": "Je vais ___ Italie.",
+      "answer": "en",
+      "zh": "我去意大利。",
+      "target": "aller en Italie",
+      "sense": "阴性国名前的介词：en",
+      "difficulty": 2,
+      "why_unique": "阴性国名 Italie 前用 en 表示目的地；à l'Italie 不是规范表达，dans l'Italie 指“在意大利境内”，语义不同。",
+      "rejected": [
+        {
+          "answer": "à l'",
+          "reason": "à l'Italie 不是规范的目的地表达。"
+        },
+        {
+          "answer": "dans",
+          "reason": "dans l'Italie 强调境内，与“去意大利”不同。"
+        },
+        {
+          "answer": "au",
+          "reason": "Italie 是阴性，且 au 不能直接接国名。"
+        }
+      ],
+      "contrast": "country_en",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 3
+    },
+    {
+      "id": "prep-007",
+      "sentence": "Il habite ___ Nice.",
+      "answer": "à",
+      "zh": "他住在尼斯。",
+      "target": "habiter à + 城市",
+      "sense": "城市前的介词：à",
+      "difficulty": 1,
+      "why_unique": "城市名 Nice 前用 à；dans Nice 不自然，en Nice 不成句。",
+      "rejected": [
+        {
+          "answer": "dans",
+          "reason": "dans Nice 不是规范表达。"
+        },
+        {
+          "answer": "en",
+          "reason": "en Nice 不成句。"
+        },
+        {
+          "answer": "au",
+          "reason": "au Nice 不成句。"
+        }
+      ],
+      "contrast": "city_a",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 3
+    },
+    {
+      "id": "prep-008",
+      "sentence": "Il habite ___ Paris.",
+      "answer": "à",
+      "zh": "他住在巴黎。",
+      "target": "habiter à + 城市",
+      "sense": "城市前的介词：à",
+      "difficulty": 1,
+      "why_unique": "城市名 Paris 前用 à；dans Paris 指“在巴黎市区内”，不是常规居住表达。",
+      "rejected": [
+        {
+          "answer": "dans",
+          "reason": "dans Paris 强调市区内部，非规范居住表达。"
+        },
+        {
+          "answer": "en",
+          "reason": "en Paris 不成句。"
+        },
+        {
+          "answer": "de",
+          "reason": "de Paris 表示来源，不是居住地点。"
+        }
+      ],
+      "contrast": "city_a",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 4
+    },
+    {
+      "id": "prep-009",
+      "sentence": "Je parle ___ la culture française.",
+      "answer": "de",
+      "zh": "我谈论法国文化。",
+      "target": "parler de + 名词",
+      "sense": "话题：parler de",
+      "difficulty": 2,
+      "why_unique": "parler de 表示“谈论”；空后已有冠词 la，不能再填含冠词的 de la / du。",
+      "rejected": [
+        {
+          "answer": "de la",
+          "reason": "会造成 de la la culture，冠词重复。"
+        },
+        {
+          "answer": "à la",
+          "reason": "parler à la culture 语义荒诞。"
+        },
+        {
+          "answer": "dans",
+          "reason": "parler dans la culture 不成句。"
+        }
+      ],
+      "contrast": "parler_de",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 2
+    },
+    {
+      "id": "prep-010",
+      "sentence": "Il fait ___ musique.",
+      "answer": "de la",
+      "zh": "他搞音乐。",
+      "target": "faire de la musique",
+      "sense": "部分冠词：faire de la + 阴性名词",
+      "difficulty": 2,
+      "why_unique": "faire de la musique 是固定搭配；de 不能直接接 musique，du 与阴性名词不符。",
+      "rejected": [
+        {
+          "answer": "de",
+          "reason": "faire de musique 不成句。"
+        },
+        {
+          "answer": "du",
+          "reason": "musique 是阴性，du 性数不符。"
+        },
+        {
+          "answer": "de l'",
+          "reason": "musique 以辅音开头，不能省音。"
+        }
+      ],
+      "contrast": "partitive",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 4
+    },
+    {
+      "id": "prep-011",
+      "sentence": "J'ai ___ temps.",
+      "answer": "du",
+      "zh": "我有时间。",
+      "target": "avoir du temps",
+      "sense": "部分冠词：du + 阳性不可数名词",
+      "difficulty": 1,
+      "why_unique": "temps 是阳性不可数名词，肯定句用部分冠词 du；de 不能单独使用。",
+      "rejected": [
+        {
+          "answer": "de",
+          "reason": "J'ai de temps 不成句。"
+        },
+        {
+          "answer": "de la",
+          "reason": "temps 是阳性，de la 不适配。"
+        },
+        {
+          "answer": "au",
+          "reason": "au temps 语义不同。"
+        }
+      ],
+      "contrast": "partitive",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 5
+    },
+    {
+      "id": "prep-012",
+      "sentence": "Il fait ___ sport.",
+      "answer": "du",
+      "zh": "他做运动。",
+      "target": "faire du sport",
+      "sense": "部分冠词：faire du + 阳性名词",
+      "difficulty": 1,
+      "why_unique": "faire du sport 是固定搭配；de sport 不成句。",
+      "rejected": [
+        {
+          "answer": "de",
+          "reason": "faire de sport 不成句。"
+        },
+        {
+          "answer": "au",
+          "reason": "faire au sport 不成句。"
+        },
+        {
+          "answer": "de la",
+          "reason": "sport 是阳性。"
+        }
+      ],
+      "contrast": "partitive",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 5
+    },
+    {
+      "id": "prep-013",
+      "sentence": "Il joue ___ tennis.",
+      "answer": "au",
+      "zh": "他打网球。",
+      "target": "jouer au tennis",
+      "sense": "运动：jouer au + 阳性运动名",
+      "difficulty": 1,
+      "why_unique": "jouer 接球类运动用 au（à + le）；jouer du tennis 不成立。",
+      "rejected": [
+        {
+          "answer": "du",
+          "reason": "jouer du tennis 不成立，du 用于乐器。"
+        },
+        {
+          "answer": "à",
+          "reason": "à tennis 缺冠词，必须缩合为 au。"
+        },
+        {
+          "answer": "en",
+          "reason": "jouer en tennis 不成句。"
+        }
+      ],
+      "contrast": "jouer_a_de",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 5
+    },
+    {
+      "id": "prep-014",
+      "sentence": "Elle joue ___ violon.",
+      "answer": "du",
+      "zh": "她拉小提琴。",
+      "target": "jouer du violon",
+      "sense": "乐器：jouer du + 阳性乐器名",
+      "difficulty": 1,
+      "why_unique": "jouer 接乐器用 du（de + le）；jouer au violon 不成立。",
+      "rejected": [
+        {
+          "answer": "au",
+          "reason": "jouer au violon 不成立，au 用于运动。"
+        },
+        {
+          "answer": "de",
+          "reason": "de violon 缺冠词，必须缩合为 du。"
+        },
+        {
+          "answer": "à la",
+          "reason": "violon 是阳性。"
+        }
+      ],
+      "contrast": "jouer_a_de",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 5
+    },
+    {
+      "id": "prep-015",
+      "sentence": "Je vais au parc ___ mon voisin.",
+      "answer": "avec",
+      "zh": "我和邻居一起去公园。",
+      "target": "aller avec + 人",
+      "sense": "伴随：avec + 人",
+      "difficulty": 1,
+      "why_unique": "空后是“人”，表示“和……一起”只能用 avec；其余允许答案都不能接人。",
+      "rejected": [
+        {
+          "answer": "à",
+          "reason": "aller à mon voisin 不成句。"
+        },
+        {
+          "answer": "chez",
+          "reason": "chez 不在允许答案集合内。"
+        },
+        {
+          "answer": "dans",
+          "reason": "dans mon voisin 语义不通。"
+        }
+      ],
+      "contrast": "avec_person",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 3
+    },
+    {
+      "id": "prep-016",
+      "sentence": "Il voyage ___ son voisin.",
+      "answer": "avec",
+      "zh": "他和邻居一起旅行。",
+      "target": "voyager avec + 人",
+      "sense": "伴随：avec + 人",
+      "difficulty": 1,
+      "why_unique": "“和某人一起工作”用 travailler avec；其他介词都不能接人表示伴随。",
+      "rejected": [
+        {
+          "answer": "à",
+          "reason": "travailler à son voisin 不成句。"
+        },
+        {
+          "answer": "de",
+          "reason": "travailler de son voisin 不成句。"
+        },
+        {
+          "answer": "pour",
+          "reason": "pour 不在允许答案集合内。"
+        }
+      ],
+      "contrast": "avec_person",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 4
+    },
+    {
+      "id": "prep-017",
+      "sentence": "Je vais ___ université.",
+      "answer": "à l'",
+      "zh": "我去大学。",
+      "target": "aller à l'université",
+      "sense": "地点：à + 定冠词 + 元音开头名词",
+      "difficulty": 2,
+      "why_unique": "université 以元音开头，à + la 省音为 à l'；en université 不成立。",
+      "rejected": [
+        {
+          "answer": "en",
+          "reason": "en université 不成句。"
+        },
+        {
+          "answer": "dans",
+          "reason": "dans l'université 强调校内，非规范目的地表达。"
+        },
+        {
+          "answer": "de l'",
+          "reason": "表示来源，与“去”相反。"
+        }
+      ],
+      "contrast": "a_article",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 5
+    },
+    {
+      "id": "prep-018",
+      "sentence": "Il est ___ classe.",
+      "answer": "en",
+      "zh": "他在上课。",
+      "target": "être en classe",
+      "sense": "固定表达：en classe（在上课）",
+      "difficulty": 2,
+      "why_unique": "en classe 表示“在上课”；dans la classe 只表示“在教室里”，与中文“在上课”不同。",
+      "rejected": [
+        {
+          "answer": "dans",
+          "reason": "dans la classe 需要冠词，且只表示地点。"
+        },
+        {
+          "answer": "à la",
+          "reason": "à la classe 不成句。"
+        },
+        {
+          "answer": "au",
+          "reason": "classe 是阴性。"
+        }
+      ],
+      "contrast": "en_vs_dans",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 2
+    },
+    {
+      "id": "prep-019",
+      "sentence": "Il y a un chat ___ la rue.",
+      "answer": "dans",
+      "zh": "街上有一只猫。",
+      "target": "dans la rue",
+      "sense": "地点：dans + 定冠词 + 名词",
+      "difficulty": 2,
+      "why_unique": "空后已有 la，dans 直接构成 dans la rue；“à la rue”表示流浪，语义不同。",
+      "rejected": [
+        {
+          "answer": "à la",
+          "reason": "à la rue 表示“无家可归”，语义不同。"
+        },
+        {
+          "answer": "en",
+          "reason": "en rue 不是规范表达。"
+        },
+        {
+          "answer": "de la",
+          "reason": "un chat de la rue 指“街上的猫”，与本句“街上有猫”不同。"
+        }
+      ],
+      "contrast": "en_vs_dans",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 6
+    },
+    {
+      "id": "prep-020",
+      "sentence": "Il parle ___ étudiants.",
+      "answer": "aux",
+      "zh": "他对大学生们说话。",
+      "target": "parler aux étudiants",
+      "sense": "à + les → aux",
+      "difficulty": 2,
+      "why_unique": "parler à + les étudiants 必须缩合为 aux；空后没有冠词，含冠词的答案会造成重复。",
+      "rejected": [
+        {
+          "answer": "à",
+          "reason": "à étudiants 缺冠词。"
+        },
+        {
+          "answer": "des",
+          "reason": "parler des étudiants 表示“谈论他们”，语义不同。"
+        },
+        {
+          "answer": "de",
+          "reason": "de étudiants 不成句。"
+        }
+      ],
+      "contrast": "a_article",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 2
+    },
+    {
+      "id": "prep-021",
+      "sentence": "Il y a des fleurs ___ parc.",
+      "answer": "au",
+      "zh": "公园里有花。",
+      "target": "au parc",
+      "sense": "地点：à + le → au",
+      "difficulty": 2,
+      "why_unique": "空后是 parc，à + le 缩合为 au；dans 需要另加冠词，代入本空不成句。",
+      "rejected": [
+        {
+          "answer": "dans",
+          "reason": "dans parc 缺冠词。"
+        },
+        {
+          "answer": "du",
+          "reason": "du parc 表示所属，与本句地点不符。"
+        },
+        {
+          "answer": "en",
+          "reason": "en parc 不成句。"
+        }
+      ],
+      "contrast": "a_article",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 3
+    },
+    {
+      "id": "prep-022",
+      "sentence": "Il y a un chat ___ le dortoir.",
+      "answer": "dans",
+      "zh": "宿舍里有一只猫。",
+      "target": "dans le dortoir",
+      "sense": "地点：dans + 定冠词 + 名词",
+      "difficulty": 1,
+      "why_unique": "空后已有 le，只能填 dans；填 au 会得到 au le dortoir，不成句。",
+      "rejected": [
+        {
+          "answer": "au",
+          "reason": "会得到 au le dortoir，冠词重复。"
+        },
+        {
+          "answer": "du",
+          "reason": "du le dortoir 不成句。"
+        },
+        {
+          "answer": "en",
+          "reason": "en le dortoir 不成句。"
+        }
+      ],
+      "contrast": "en_vs_dans",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 6
+    },
+    {
+      "id": "prep-023",
+      "sentence": "Elle est ___ le magasin.",
+      "answer": "dans",
+      "zh": "她在商店里。",
+      "target": "dans le magasin",
+      "sense": "地点：dans + 定冠词 + 名词",
+      "difficulty": 1,
+      "why_unique": "空后已有 le，填 dans 才成句；其他合冠词会造成冠词重复。",
+      "rejected": [
+        {
+          "answer": "au",
+          "reason": "au le magasin 不成句。"
+        },
+        {
+          "answer": "de la",
+          "reason": "de la le magasin 不成句。"
+        },
+        {
+          "answer": "à la",
+          "reason": "à la le magasin 不成句。"
+        }
+      ],
+      "contrast": "en_vs_dans",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 5
+    },
+    {
+      "id": "prep-024",
+      "sentence": "Il est ___ le cinéma.",
+      "answer": "dans",
+      "zh": "他在电影院里。",
+      "target": "dans le cinéma",
+      "sense": "地点：dans + 定冠词 + 名词",
+      "difficulty": 1,
+      "why_unique": "空后已有 le，dans 直接成句；au 会与 le 冲突。",
+      "rejected": [
+        {
+          "answer": "au",
+          "reason": "au le cinéma 不成句。"
+        },
+        {
+          "answer": "du",
+          "reason": "du le cinéma 不成句。"
+        },
+        {
+          "answer": "en",
+          "reason": "en le cinéma 不成句。"
+        }
+      ],
+      "contrast": "en_vs_dans",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 4
+    },
+    {
+      "id": "prep-025",
+      "sentence": "Nous sommes ___ le théâtre.",
+      "answer": "dans",
+      "zh": "我们在剧院里。",
+      "target": "dans le théâtre",
+      "sense": "地点：dans + 定冠词 + 名词",
+      "difficulty": 1,
+      "why_unique": "空后已有 le，只有 dans 能直接构成地点短语。",
+      "rejected": [
+        {
+          "answer": "au",
+          "reason": "au le théâtre 不成句。"
+        },
+        {
+          "answer": "de la",
+          "reason": "de la le théâtre 不成句。"
+        },
+        {
+          "answer": "aux",
+          "reason": "aux le théâtre 不成句。"
+        }
+      ],
+      "contrast": "en_vs_dans",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 5
+    },
+    {
+      "id": "prep-026",
+      "sentence": "Il y a un écran ___ la classe.",
+      "answer": "dans",
+      "zh": "教室里有一块屏幕。",
+      "target": "dans la classe",
+      "sense": "地点：dans + 定冠词 + 名词",
+      "difficulty": 1,
+      "why_unique": "空后已有 la，dans 直接成句；en la classe 不成句。",
+      "rejected": [
+        {
+          "answer": "en",
+          "reason": "en la classe 不成句，en classe 不带冠词。"
+        },
+        {
+          "answer": "à la",
+          "reason": "会得到 à la la classe。"
+        },
+        {
+          "answer": "de la",
+          "reason": "de la la classe 不成句。"
+        }
+      ],
+      "contrast": "en_vs_dans",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 6
+    },
+    {
+      "id": "prep-027",
+      "sentence": "Il parle ___ le voisin.",
+      "answer": "avec",
+      "zh": "他和邻居说话。",
+      "target": "parler avec + 人",
+      "sense": "伴随：avec + 人",
+      "difficulty": 2,
+      "why_unique": "空后已有 le，parler avec le voisin 成立；填 à 会得到 à le，必须缩合却无法缩合。",
+      "rejected": [
+        {
+          "answer": "à",
+          "reason": "à le voisin 应缩合为 au voisin，本空无法完成缩合。"
+        },
+        {
+          "answer": "au",
+          "reason": "会得到 au le voisin，冠词重复。"
+        },
+        {
+          "answer": "de",
+          "reason": "de le voisin 不成句。"
+        }
+      ],
+      "contrast": "avec_person",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 3
+    },
+    {
+      "id": "prep-028",
+      "sentence": "Je pense ___ mes vacances.",
+      "answer": "à",
+      "zh": "我想起我的假期。",
+      "target": "penser à",
+      "sense": "动词搭配：penser à + 名词",
+      "difficulty": 2,
+      "why_unique": "penser à 表示“想起、想着”；penser de 表示“对……的看法”，与中文不同。",
+      "rejected": [
+        {
+          "answer": "de",
+          "reason": "penser de 表示“评价”，语义不同。"
+        },
+        {
+          "answer": "aux",
+          "reason": "会得到 aux mes vacances，限定词重复。"
+        },
+        {
+          "answer": "dans",
+          "reason": "penser dans 不成句。"
+        }
+      ],
+      "contrast": "verb_prep",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 6
+    },
+    {
+      "id": "prep-029",
+      "sentence": "Il y a ___ fleurs dans le parc.",
+      "answer": "des",
+      "zh": "公园里有花。",
+      "target": "il y a des + 复数名词",
+      "sense": "不定复数：des",
+      "difficulty": 1,
+      "why_unique": "肯定句“有一些花”用 des；de 在肯定句中不能直接限定复数名词。",
+      "rejected": [
+        {
+          "answer": "de",
+          "reason": "Il y a de fleurs 不成句。"
+        },
+        {
+          "answer": "aux",
+          "reason": "aux fleurs 表示“对花”，语义不通。"
+        },
+        {
+          "answer": "du",
+          "reason": "fleurs 是阴性复数。"
+        }
+      ],
+      "contrast": "quantity_de",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 3
+    },
+    {
+      "id": "prep-030",
+      "sentence": "Il est ___ Italie.",
+      "answer": "en",
+      "zh": "他在意大利。",
+      "target": "être en Italie",
+      "sense": "阴性国名前的介词：en",
+      "difficulty": 2,
+      "why_unique": "阴性国名前用 en 表示所在国家；à l'Italie 不是规范表达。",
+      "rejected": [
+        {
+          "answer": "à l'",
+          "reason": "à l'Italie 不是规范的地点表达。"
+        },
+        {
+          "answer": "dans",
+          "reason": "dans l'Italie 强调境内，非规范国名表达。"
+        },
+        {
+          "answer": "au",
+          "reason": "Italie 是阴性。"
+        }
+      ],
+      "contrast": "country_en",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 3
+    },
+    {
+      "id": "prep-031",
+      "sentence": "Merci ___ vous.",
+      "answer": "à",
+      "zh": "谢谢您。",
+      "target": "merci à vous",
+      "sense": "固定礼貌表达：merci à vous",
+      "difficulty": 1,
+      "why_unique": "Merci à vous 是固定表达；de、avec、dans 等代入后都不成句。",
+      "rejected": [
+        {
+          "answer": "de",
+          "reason": "Merci de vous 不完整，且不是致谢对象。"
+        },
+        {
+          "answer": "avec",
+          "reason": "Merci avec vous 不成句。"
+        },
+        {
+          "answer": "dans",
+          "reason": "Merci dans vous 不成句。"
+        }
+      ],
+      "contrast": "fixed_a",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 1
+    },
+    {
+      "id": "prep-032",
+      "sentence": "Salut ___ toi !",
+      "answer": "à",
+      "zh": "你好！向你问好。",
+      "target": "salut à toi",
+      "sense": "固定问候：salut à toi",
+      "difficulty": 1,
+      "why_unique": "Salut à toi 是固定问候；其他允许答案代入后不成立。",
+      "rejected": [
+        {
+          "answer": "de",
+          "reason": "Salut de toi 不成句。"
+        },
+        {
+          "answer": "avec",
+          "reason": "Salut avec toi 不是问候表达。"
+        },
+        {
+          "answer": "en",
+          "reason": "Salut en toi 不成句。"
+        }
+      ],
+      "contrast": "fixed_a",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 1
+    },
+    {
+      "id": "prep-033",
+      "sentence": "Bonjour ___ vous.",
+      "answer": "à",
+      "zh": "您好（向您问好）。",
+      "target": "bonjour à vous",
+      "sense": "固定问候：bonjour à vous",
+      "difficulty": 1,
+      "why_unique": "Bonjour à vous 是固定问候；其他允许答案代入后都不成句。",
+      "rejected": [
+        {
+          "answer": "de",
+          "reason": "Bonjour de vous 不成句。"
+        },
+        {
+          "answer": "avec",
+          "reason": "Bonjour avec vous 不是问候表达。"
+        },
+        {
+          "answer": "dans",
+          "reason": "Bonjour dans vous 不成句。"
+        }
+      ],
+      "contrast": "fixed_a",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 1
+    },
+    {
+      "id": "prep-034",
+      "sentence": "Le film est ___ le sport.",
+      "answer": "sur",
+      "zh": "这部电影是关于体育的。",
+      "target": "un film sur le sport",
+      "sense": "话题：sur 表示“关于”",
+      "difficulty": 2,
+      "why_unique": "sur 在这里表示“关于”；de、à、dans 等代入后不成句或语义不同。",
+      "rejected": [
+        {
+          "answer": "de",
+          "reason": "de le sport 不成句。"
+        },
+        {
+          "answer": "à",
+          "reason": "à le sport 不成句。"
+        },
+        {
+          "answer": "dans",
+          "reason": "dans le sport 语义不同。"
+        }
+      ],
+      "contrast": "topic_sur",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 5
+    },
+    {
+      "id": "prep-035",
+      "sentence": "C'est un cadeau ___ ma mère.",
+      "answer": "pour",
+      "zh": "这是给我妈妈的礼物。",
+      "target": "un cadeau pour ma mère",
+      "sense": "目的：pour = 为了、给",
+      "difficulty": 2,
+      "why_unique": "pour 表示“为某人”；à 表示归属、avec 表示伴随，语义不同。",
+      "rejected": [
+        {
+          "answer": "à",
+          "reason": "à ma mère 表示归属，不表示“为某人准备”。"
+        },
+        {
+          "answer": "avec",
+          "reason": "avec ma mère 表示和妈妈一起。"
+        },
+        {
+          "answer": "de",
+          "reason": "de ma mère 表示来源。"
+        }
+      ],
+      "contrast": "purpose_pour",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 6
+    },
+    {
+      "id": "prep-036",
+      "sentence": "Je lis ___ le week-end.",
+      "answer": "pendant",
+      "zh": "我在周末读书。",
+      "target": "lire pendant le week-end",
+      "sense": "时间：pendant + 时间段",
+      "difficulty": 2,
+      "why_unique": "pendant 表示“在……期间”；en、dans、à 等代入后不成句或语义不同。",
+      "rejected": [
+        {
+          "answer": "en",
+          "reason": "en le week-end 不成句。"
+        },
+        {
+          "answer": "dans",
+          "reason": "dans le week-end 不自然。"
+        },
+        {
+          "answer": "à",
+          "reason": "à le week-end 不成句。"
+        }
+      ],
+      "contrast": "time_pendant",
+      "source": "seed",
+      "validation_status": "validated",
+      "lesson": 5
+    }
+  ]
+}

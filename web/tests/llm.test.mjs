@@ -1,0 +1,252 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { openDatabase } from '../server/db.mjs';
+import { createLLM } from '../server/llm.mjs';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'francais-llm-'));
+const db = openDatabase(path.join(tmpDir, 'llm.db'));
+
+function logger() {
+  const entries = [];
+  return {
+    entries,
+    debug: (...args) => entries.push(['DEBUG', ...args]),
+    info: (...args) => entries.push(['INFO', ...args]),
+    warn: (...args) => entries.push(['WARN', ...args]),
+    error: (...args) => entries.push(['ERROR', ...args]),
+  };
+}
+
+const okLocal = { ok: true, target_used: true, unknown: [], reasons: [] };
+const badLocal = { ok: false, target_used: true, unknown: [], reasons: ['too_short'] };
+
+test('无 key 时不可用，调用方可以降级', () => {
+  const llm = createLLM({ db, logger: logger(), env: { LLM_DISABLED: '1' } });
+  assert.equal(llm.available(), false);
+  assert.equal(llm.mode(), 'off');
+});
+
+test('API Key 动态生效：设置页保存后无需重启', () => {
+  let key = null;
+  const llm = createLLM({
+    db, logger: logger(), env: {},
+    resolveKey: () => key,
+  });
+  assert.equal(llm.available(), false);
+  assert.equal(llm.mode(), 'off');
+  key = 'sk-dynamic-123456';
+  assert.equal(llm.available(), true);
+  assert.equal(llm.mode(), 'live');
+  key = null;
+  assert.equal(llm.available(), false);
+  assert.equal(llm.mode(), 'off');
+});
+
+test('LLM_MOCK=1：模拟评分，边界与本地校验一致', async () => {
+  const llm = createLLM({ db, logger: logger(), env: { LLM_MOCK: '1' } });
+  assert.equal(llm.available(), true);
+  assert.equal(llm.mode(), 'mock');
+  const good = await llm.gradeFreeWrite({
+    text: 'Je vais au parc avec mon voisin.',
+    entry: { lemma: 'parc', sense_zh: '公园', pos_label: '名词' },
+    localCheck: okLocal,
+  });
+  assert.equal(good.mock, true);
+  assert.equal(good.data.pass, true);
+  assert.ok(good.data.score >= 80);
+  assert.doesNotMatch(good.data.feedback_zh, /超纲/);
+  assert.deepEqual(good.data.out_of_scope, []);
+
+  const bad = await llm.gradeFreeWrite({
+    text: 'Je vais au bidule.',
+    entry: { lemma: 'parc', sense_zh: '公园', pos_label: '名词' },
+    localCheck: badLocal,
+  });
+  assert.equal(bad.data.pass, false);
+  assert.match(bad.data.feedback_zh, /提交检查/);
+});
+
+test('真实模式：JSON 校验、缓存、重试', async () => {
+  let calls = 0;
+  const responses = [
+    { choices: [{ message: { content: '这不是 JSON' }, finish_reason: 'stop' }], usage: { total_tokens: 10 } },
+    {
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            score: 88, pass: true,
+            dimensions: { task: 28, grammar: 26, semantics: 18, naturalness: 16 },
+            used_target: true, out_of_scope: [], errors: [], corrected: '', feedback_zh: '很好。',
+          }),
+        },
+        finish_reason: 'stop',
+      }],
+      usage: { total_tokens: 20 },
+    },
+  ];
+  const fetchImpl = async (url, options) => {
+    calls += 1;
+    assert.match(options.headers.Authorization, /^Bearer test-key$/);
+    const body = responses[Math.min(calls - 1, responses.length - 1)];
+    return {
+      ok: true,
+      status: 200,
+      json: async () => body,
+      text: async () => '',
+    };
+  };
+  const log = logger();
+  const llm = createLLM({
+    db, logger: log, fetchImpl,
+    env: { LLM_API_KEY: 'test-key', LLM_BASE_URL: 'http://example.invalid/v1', LLM_MODEL: 'test-model' },
+  });
+  assert.equal(llm.mode(), 'live');
+  const result = await llm.gradeFreeWrite({
+    text: 'Je vais au parc.',
+    entry: { lemma: 'parc', sense_zh: '公园', pos_label: '名词' },
+    localCheck: okLocal,
+  });
+  assert.equal(result.data.score, 88);
+  assert.equal(result.data.pass, true);
+  assert.ok(calls >= 2, '第一次 JSON 解析失败后应重试');
+
+  const cached = await llm.gradeFreeWrite({
+    text: 'Je vais au parc.',
+    entry: { lemma: 'parc', sense_zh: '公园', pos_label: '名词' },
+    localCheck: okLocal,
+  });
+  assert.equal(cached.cached, true);
+  assert.equal(calls, 2, '缓存命中不应再请求');
+
+  const logText = JSON.stringify(log.entries);
+  assert.ok(!logText.includes('test-key'), '日志中不能出现 API key');
+  assert.ok(logText.includes('prompt_version'), '日志应包含提示词版本');
+});
+
+test('本地结构性校验不通过时，LLM 判 pass 也不通过', async () => {
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            score: 95, pass: true,
+            dimensions: { task: 30, grammar: 28, semantics: 18, naturalness: 19 },
+            used_target: true, errors: [], corrected: '', feedback_zh: '很好。',
+          }),
+        },
+      }],
+      usage: { total_tokens: 30 },
+    }),
+    text: async () => '',
+  });
+  const llm = createLLM({
+    db, logger: logger(), fetchImpl,
+    env: { LLM_API_KEY: 'test-key', LLM_BASE_URL: 'http://example.invalid/v1' },
+  });
+  const result = await llm.gradeFreeWrite({
+    text: 'Parc.',
+    entry: { lemma: 'parc', sense_zh: '公园', pos_label: '名词' },
+    localCheck: badLocal,
+  });
+  assert.equal(result.data.pass, false);
+  assert.ok(result.data.score <= 79);
+});
+
+test('LLM 认为没有使用目标词时，整体不通过（不限定词形）', async () => {
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            score: 92, pass: true,
+            dimensions: { task: 30, grammar: 28, semantics: 18, naturalness: 16 },
+            used_target: false, errors: [], corrected: '', feedback_zh: '句子不错，但没看到目标词。',
+          }),
+        },
+      }],
+      usage: { total_tokens: 30 },
+    }),
+    text: async () => '',
+  });
+  const llm = createLLM({
+    db, logger: logger(), fetchImpl,
+    env: { LLM_API_KEY: 'test-key', LLM_BASE_URL: 'http://example.invalid/v1' },
+  });
+  const result = await llm.gradeFreeWrite({
+    text: 'Je vais au cinéma avec mon voisin.',
+    entry: { lemma: 'parc', sense_zh: '公园', pos_label: '名词' },
+    localCheck: { ok: true, target_used: false, unknown: [], reasons: [] },
+  });
+  assert.equal(result.data.pass, false);
+  assert.ok(result.data.score <= 79);
+  assert.match(result.data.feedback_zh, /目标词/);
+});
+
+test('自由造句提示词：词形不限、不判断超纲', async () => {
+  let requestBody = null;
+  const fetchImpl = async (url, options) => {
+    requestBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              score: 90, pass: true,
+              dimensions: { task: 30, grammar: 27, semantics: 17, naturalness: 16 },
+              used_target: true, errors: [], corrected: '', feedback_zh: '很好。',
+            }),
+          },
+        }],
+        usage: { total_tokens: 25 },
+      }),
+      text: async () => '',
+    };
+  };
+  const llm = createLLM({
+    db, logger: logger(), fetchImpl,
+    env: { LLM_API_KEY: 'test-key', LLM_BASE_URL: 'http://example.invalid/v1' },
+  });
+  const result = await llm.gradeFreeWrite({
+    text: 'Je vais au parc avec mon voisin.',
+    entry: { lemma: 'parc', sense_zh: '公园', pos_label: '名词' },
+    localCheck: okLocal,
+  });
+  assert.equal(result.data.pass, true);
+  const system = requestBody.messages[0].content;
+  assert.match(system, /任意词形/);
+  assert.match(system, /不要判断“超纲”/);
+  assert.doesNotMatch(system, /允许的词汇范围|无超纲词才算/);
+  const user = requestBody.messages[1].content;
+  assert.match(user, /词形不限/);
+  assert.match(user, /其他词也不限/);
+});
+
+test('错误解释有预置降级文本', () => {
+  const llm = createLLM({ db, logger: logger(), env: { LLM_DISABLED: '1' } });
+  assert.match(llm.presetExplanation('缩合'), /du/);
+  assert.match(llm.presetExplanation('省音'), /d’/);
+  assert.match(llm.presetExplanation('重音'), /à/);
+});
+
+test('P4：超时按任务类拆分（interactive/enrich/batch），支持环境变量覆盖', () => {
+  const base = createLLM({ db, logger: logger(), env: {} });
+  assert.equal(base.limits.timeoutProfiles.interactive, 18000);
+  assert.equal(base.limits.timeoutProfiles.enrich, 30000);
+  assert.equal(base.limits.timeoutProfiles.batch, 90000);
+  const custom = createLLM({
+    db, logger: logger(),
+    env: { LLM_TIMEOUT_INTERACTIVE_MS: '12000', LLM_TIMEOUT_ENRICH_MS: '45000', LLM_TIMEOUT_BATCH_MS: '120000' },
+  });
+  assert.equal(custom.limits.timeoutProfiles.interactive, 12000);
+  assert.equal(custom.limits.timeoutProfiles.enrich, 45000);
+  assert.equal(custom.limits.timeoutProfiles.batch, 120000);
+});

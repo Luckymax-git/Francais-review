@@ -1,0 +1,2474 @@
+{
+  "version": 1,
+  "note": "人工校对句库。cloze = L2 选词填空（空内为原形，不考变形）；word_order = L2 连词成句；context_fill = L3 语境填词；translate = L3 中翻法。每句都只使用该课已解锁词汇与脚手架白名单。",
+  "cloze": [
+    {
+      "id": "cz-001",
+      "word_id": "w1-12",
+      "lesson": 3,
+      "sentence": "___ beaucoup, madame !",
+      "answer": "Merci",
+      "zh": "非常感谢，夫人！",
+      "distractors": [
+        "Bonjour",
+        "Salut",
+        "Oui"
+      ],
+      "note": "固定表达 merci beaucoup。"
+    },
+    {
+      "id": "cz-002",
+      "word_id": "w2-14",
+      "lesson": 2,
+      "sentence": "J'aime la ___ française.",
+      "answer": "culture",
+      "zh": "我喜欢法国文化。",
+      "distractors": [
+        "classe",
+        "prénom",
+        "jour"
+      ]
+    },
+    {
+      "id": "cz-003",
+      "word_id": "w2-23",
+      "lesson": 2,
+      "sentence": "Quel est ton ___ ?",
+      "answer": "prénom",
+      "zh": "你叫什么名字？",
+      "distractors": [
+        "culture",
+        "classe",
+        "jour"
+      ]
+    },
+    {
+      "id": "cz-004",
+      "word_id": "w2-26",
+      "lesson": 2,
+      "sentence": "Il est ___ .",
+      "answer": "avocat",
+      "zh": "他是律师。",
+      "distractors": [
+        "journaliste",
+        "étudiant",
+        "culture"
+      ]
+    },
+    {
+      "id": "cz-005",
+      "word_id": "w2-11",
+      "lesson": 2,
+      "sentence": "Elle est ___ .",
+      "answer": "journaliste",
+      "zh": "她是记者。",
+      "distractors": [
+        "avocat",
+        "étudiant",
+        "classe"
+      ]
+    },
+    {
+      "id": "cz-006",
+      "word_id": "w2-16",
+      "lesson": 2,
+      "sentence": "Je suis ___ .",
+      "answer": "étudiant",
+      "zh": "我是大学生。",
+      "distractors": [
+        "avocat",
+        "journaliste",
+        "classe"
+      ]
+    },
+    {
+      "id": "cz-007",
+      "word_id": "w2-21",
+      "lesson": 2,
+      "sentence": "Le français est ___ .",
+      "answer": "difficile",
+      "zh": "法语很难。",
+      "distractors": [
+        "américain",
+        "chinois",
+        "canadien"
+      ]
+    },
+    {
+      "id": "cz-008",
+      "word_id": "w2-28",
+      "lesson": 2,
+      "sentence": "Je parle ___ .",
+      "answer": "anglais",
+      "zh": "我说英语。",
+      "distractors": [
+        "français",
+        "culture",
+        "classe"
+      ]
+    },
+    {
+      "id": "cz-009",
+      "word_id": "w1-2",
+      "lesson": 2,
+      "sentence": "Quel ___ est-ce ?",
+      "answer": "jour",
+      "zh": "今天星期几？",
+      "distractors": [
+        "prénom",
+        "département",
+        "français"
+      ]
+    },
+    {
+      "id": "cz-010",
+      "word_id": "w1-6",
+      "lesson": 2,
+      "sentence": "Le ___ est difficile.",
+      "answer": "français",
+      "zh": "法语很难。",
+      "distractors": [
+        "anglais",
+        "culture",
+        "classe"
+      ]
+    },
+    {
+      "id": "cz-011",
+      "word_id": "w1-11",
+      "lesson": 2,
+      "sentence": "Je vais ___ .",
+      "answer": "bien",
+      "zh": "我很好。",
+      "distractors": [
+        "là-bas",
+        "aussi",
+        "très"
+      ]
+    },
+    {
+      "id": "cz-012",
+      "word_id": "w2-31",
+      "lesson": 2,
+      "sentence": "Il est ___ .",
+      "answer": "là-bas",
+      "zh": "他在那边。",
+      "distractors": [
+        "bien",
+        "aussi",
+        "très"
+      ]
+    },
+    {
+      "id": "cz-013",
+      "word_id": "w3-38",
+      "lesson": 3,
+      "sentence": "Je vais au ___ .",
+      "answer": "parc",
+      "zh": "我去公园。",
+      "distractors": [
+        "travail",
+        "département",
+        "classe"
+      ]
+    },
+    {
+      "id": "cz-014",
+      "word_id": "w3-39",
+      "lesson": 3,
+      "sentence": "Il y a une ___ dans le parc.",
+      "answer": "fleur",
+      "zh": "公园里有一朵花。",
+      "distractors": [
+        "classe",
+        "rue",
+        "promenade"
+      ]
+    },
+    {
+      "id": "cz-015",
+      "word_id": "w3-16",
+      "lesson": 3,
+      "sentence": "Il est au ___ .",
+      "answer": "travail",
+      "zh": "他在上班。",
+      "distractors": [
+        "parc",
+        "département",
+        "classe"
+      ]
+    },
+    {
+      "id": "cz-016",
+      "word_id": "w3-9",
+      "lesson": 3,
+      "sentence": "La ___ est très jolie.",
+      "answer": "rue",
+      "zh": "这条街很漂亮。",
+      "distractors": [
+        "fleur",
+        "classe",
+        "promenade"
+      ]
+    },
+    {
+      "id": "cz-017",
+      "word_id": "w3-45",
+      "lesson": 3,
+      "sentence": "Nous faisons une ___ .",
+      "answer": "promenade",
+      "zh": "我们去散步。",
+      "distractors": [
+        "fleur",
+        "rue",
+        "classe"
+      ]
+    },
+    {
+      "id": "cz-019",
+      "word_id": "w3-28",
+      "lesson": 3,
+      "sentence": "Le parc est ___ .",
+      "answer": "joli",
+      "zh": "公园很漂亮。",
+      "distractors": [
+        "difficile",
+        "bon",
+        "adorable"
+      ]
+    },
+    {
+      "id": "cz-020",
+      "word_id": "w3-36",
+      "lesson": 3,
+      "sentence": "Le parc est ___ .",
+      "answer": "adorable",
+      "zh": "公园很可爱。",
+      "distractors": [
+        "difficile",
+        "bon",
+        "joli"
+      ]
+    },
+    {
+      "id": "cz-021",
+      "word_id": "w3-44",
+      "lesson": 3,
+      "sentence": "C'est un ___ parc.",
+      "answer": "bon",
+      "zh": "这是一个好公园。",
+      "distractors": [
+        "difficile",
+        "joli",
+        "français"
+      ]
+    },
+    {
+      "id": "cz-022",
+      "word_id": "w3-37",
+      "lesson": 3,
+      "sentence": "Merci ___ !",
+      "answer": "beaucoup",
+      "zh": "非常感谢！",
+      "distractors": [
+        "bien",
+        "très",
+        "aussi"
+      ]
+    },
+    {
+      "id": "cz-023",
+      "word_id": "w3-18",
+      "lesson": 3,
+      "sentence": "Bonjour, ___ .",
+      "answer": "monsieur",
+      "zh": "先生，您好。",
+      "distractors": [
+        "madame",
+        "merci",
+        "bonjour"
+      ]
+    },
+    {
+      "id": "cz-024",
+      "word_id": "w3-23",
+      "lesson": 3,
+      "sentence": "Bonjour, ___ .",
+      "answer": "madame",
+      "zh": "夫人，您好。",
+      "distractors": [
+        "monsieur",
+        "merci",
+        "bonjour"
+      ]
+    },
+    {
+      "id": "cz-025",
+      "word_id": "w3-2",
+      "lesson": 3,
+      "sentence": "J'ai un ___ avec lui.",
+      "answer": "contact",
+      "zh": "我和他有联系。",
+      "distractors": [
+        "prénom",
+        "travail",
+        "parc"
+      ]
+    },
+    {
+      "id": "cz-026",
+      "word_id": "w2-5",
+      "lesson": 3,
+      "sentence": "Il est dans le ___ de français.",
+      "answer": "département",
+      "zh": "他在法语系。",
+      "distractors": [
+        "parc",
+        "travail",
+        "classe"
+      ]
+    },
+    {
+      "id": "cz-027",
+      "word_id": "w4-11",
+      "lesson": 4,
+      "sentence": "J'aime la ___ .",
+      "answer": "musique",
+      "zh": "我喜欢音乐。",
+      "distractors": [
+        "culture",
+        "cinéma",
+        "langue"
+      ]
+    },
+    {
+      "id": "cz-028",
+      "word_id": "w4-8",
+      "lesson": 4,
+      "sentence": "Le français est une ___ difficile.",
+      "answer": "langue",
+      "zh": "法语是一门难学的语言。",
+      "distractors": [
+        "culture",
+        "musique",
+        "classe"
+      ]
+    },
+    {
+      "id": "cz-029",
+      "word_id": "w4-18",
+      "lesson": 4,
+      "sentence": "Bon ___ !",
+      "answer": "voyage",
+      "zh": "旅途愉快！",
+      "distractors": [
+        "jour",
+        "cinéma",
+        "travail"
+      ]
+    },
+    {
+      "id": "cz-030",
+      "word_id": "w4-26",
+      "lesson": 4,
+      "sentence": "Le ___ est une spécialité marocaine.",
+      "answer": "couscous",
+      "zh": "古斯古斯是摩洛哥特色菜。",
+      "distractors": [
+        "cinéma",
+        "voyage",
+        "cadeau"
+      ]
+    },
+    {
+      "id": "cz-031",
+      "word_id": "w4-28",
+      "lesson": 4,
+      "sentence": "Le couscous est une ___ marocaine.",
+      "answer": "spécialité",
+      "zh": "古斯古斯是摩洛哥的特色菜。",
+      "distractors": [
+        "culture",
+        "langue",
+        "musique"
+      ]
+    },
+    {
+      "id": "cz-032",
+      "word_id": "w4-25",
+      "lesson": 4,
+      "sentence": "C'est un peintre ___ .",
+      "answer": "célèbre",
+      "zh": "这是一位著名的画家。",
+      "distractors": [
+        "difficile",
+        "joli",
+        "bon"
+      ]
+    },
+    {
+      "id": "cz-033",
+      "word_id": "w4-24",
+      "lesson": 4,
+      "sentence": "Mon voisin est ___ .",
+      "answer": "peintre",
+      "zh": "我的邻居是画家。",
+      "distractors": [
+        "avocat",
+        "architecte",
+        "journaliste"
+      ]
+    },
+    {
+      "id": "cz-034",
+      "word_id": "w4-4",
+      "lesson": 4,
+      "sentence": "Elle est ___ .",
+      "answer": "architecte",
+      "zh": "她是建筑师。",
+      "distractors": [
+        "avocat",
+        "journaliste",
+        "peintre"
+      ]
+    },
+    {
+      "id": "cz-035",
+      "word_id": "w4-31",
+      "lesson": 4,
+      "sentence": "C'est un ___ pour toi.",
+      "answer": "cadeau",
+      "zh": "这是给你的礼物。",
+      "distractors": [
+        "voyage",
+        "contact",
+        "cinéma"
+      ]
+    },
+    {
+      "id": "cz-036",
+      "word_id": "w4-5",
+      "lesson": 4,
+      "sentence": "Quel ___ as-tu ?",
+      "answer": "âge",
+      "zh": "你多大了？",
+      "distractors": [
+        "prénom",
+        "travail",
+        "contact"
+      ]
+    },
+    {
+      "id": "cz-037",
+      "word_id": "w4-7",
+      "lesson": 4,
+      "sentence": "Il est ___ .",
+      "answer": "divorcé",
+      "zh": "他离婚了。",
+      "distractors": [
+        "célibataire",
+        "architecte",
+        "avocat"
+      ]
+    },
+    {
+      "id": "cz-038",
+      "word_id": "w4-14",
+      "lesson": 4,
+      "sentence": "Il est ___ .",
+      "answer": "célibataire",
+      "zh": "他未婚。",
+      "distractors": [
+        "divorcé",
+        "architecte",
+        "avocat"
+      ]
+    },
+    {
+      "id": "cz-039",
+      "word_id": "w4-16",
+      "lesson": 4,
+      "sentence": "J'apprends l'___ .",
+      "answer": "allemand",
+      "zh": "我学德语。",
+      "distractors": [
+        "anglais",
+        "français",
+        "espagnol"
+      ]
+    },
+    {
+      "id": "cz-040",
+      "word_id": "w4-9a",
+      "lesson": 4,
+      "sentence": "L'___ est une langue difficile.",
+      "answer": "italien",
+      "zh": "意大利语是一门难学的语言。",
+      "distractors": [
+        "anglais",
+        "français",
+        "allemand"
+      ]
+    },
+    {
+      "id": "cz-041",
+      "word_id": "w4-15a",
+      "lesson": 4,
+      "sentence": "J'apprends l'___ .",
+      "answer": "espagnol",
+      "zh": "我学西班牙语。",
+      "distractors": [
+        "italien",
+        "allemand",
+        "anglais"
+      ]
+    },
+    {
+      "id": "cz-042",
+      "word_id": "w5-15",
+      "lesson": 5,
+      "sentence": "J'ai un ___ .",
+      "answer": "vélo",
+      "zh": "我有一辆自行车。",
+      "distractors": [
+        "cadeau",
+        "film",
+        "document"
+      ]
+    },
+    {
+      "id": "cz-043",
+      "word_id": "w5-13",
+      "lesson": 5,
+      "sentence": "Il fait du ___ le week-end.",
+      "answer": "jogging",
+      "zh": "他早上跑步。",
+      "distractors": [
+        "vélo",
+        "tennis",
+        "yoga"
+      ]
+    },
+    {
+      "id": "cz-044",
+      "word_id": "w5-14",
+      "lesson": 5,
+      "sentence": "Nous jouons au ___ .",
+      "answer": "badminton",
+      "zh": "我们打羽毛球。",
+      "distractors": [
+        "tennis",
+        "football",
+        "jogging"
+      ]
+    },
+    {
+      "id": "cz-045",
+      "word_id": "w5-16",
+      "lesson": 5,
+      "sentence": "Il joue au ___ .",
+      "answer": "football",
+      "zh": "他踢足球。",
+      "distractors": [
+        "tennis",
+        "badminton",
+        "jogging"
+      ]
+    },
+    {
+      "id": "cz-046",
+      "word_id": "w5-17",
+      "lesson": 5,
+      "sentence": "J'aime la ___ .",
+      "answer": "peinture",
+      "zh": "我喜欢绘画。",
+      "distractors": [
+        "musique",
+        "photographie",
+        "culture"
+      ]
+    },
+    {
+      "id": "cz-047",
+      "word_id": "w5-19",
+      "lesson": 5,
+      "sentence": "Il apprend la ___ .",
+      "answer": "photographie",
+      "zh": "他学摄影。",
+      "distractors": [
+        "peinture",
+        "musique",
+        "langue"
+      ]
+    },
+    {
+      "id": "cz-048",
+      "word_id": "w5-18",
+      "lesson": 5,
+      "sentence": "Nous allons au ___ .",
+      "answer": "théâtre",
+      "zh": "我们去剧院。",
+      "distractors": [
+        "cinéma",
+        "parc",
+        "magasin"
+      ]
+    },
+    {
+      "id": "cz-049",
+      "word_id": "w5-20",
+      "lesson": 5,
+      "sentence": "Les étudiants sont dans le ___ .",
+      "answer": "dortoir",
+      "zh": "大学生们在宿舍里。",
+      "distractors": [
+        "parc",
+        "magasin",
+        "club"
+      ]
+    },
+    {
+      "id": "cz-050",
+      "word_id": "w5-28",
+      "lesson": 5,
+      "sentence": "Je vais à la ___ .",
+      "answer": "médiathèque",
+      "zh": "我去多媒体图书馆。",
+      "distractors": [
+        "université",
+        "rue",
+        "classe"
+      ]
+    },
+    {
+      "id": "cz-051",
+      "word_id": "w5-11",
+      "lesson": 5,
+      "sentence": "Il est à l'___ .",
+      "answer": "université",
+      "zh": "他在大学。",
+      "distractors": [
+        "médiathèque",
+        "rue",
+        "classe"
+      ]
+    },
+    {
+      "id": "cz-052",
+      "word_id": "w5-24",
+      "lesson": 5,
+      "sentence": "C'est un ___ très difficile.",
+      "answer": "jeu",
+      "zh": "这是一个很难的游戏。",
+      "distractors": [
+        "film",
+        "document",
+        "voyage"
+      ]
+    },
+    {
+      "id": "cz-053",
+      "word_id": "w5-25",
+      "lesson": 5,
+      "sentence": "C'est un ___ .",
+      "answer": "jeu vidéo",
+      "zh": "这是一个电子游戏。",
+      "distractors": [
+        "film",
+        "document",
+        "voyage"
+      ]
+    },
+    {
+      "id": "cz-054",
+      "word_id": "w5-61",
+      "lesson": 5,
+      "sentence": "J'aime ce ___.",
+      "answer": "film",
+      "zh": "我喜欢这部电影。",
+      "distractors": [
+        "jeu",
+        "document",
+        "voyage"
+      ]
+    },
+    {
+      "id": "cz-055",
+      "word_id": "w5-36",
+      "lesson": 5,
+      "sentence": "C'est un ___ de français.",
+      "answer": "document",
+      "zh": "这是一份法语文件。",
+      "distractors": [
+        "film",
+        "jeu",
+        "cadeau"
+      ]
+    },
+    {
+      "id": "cz-056",
+      "word_id": "w5-42",
+      "lesson": 5,
+      "sentence": "Je n'ai pas le ___ .",
+      "answer": "temps",
+      "zh": "我没有时间。",
+      "distractors": [
+        "travail",
+        "contact",
+        "sport"
+      ]
+    },
+    {
+      "id": "cz-057",
+      "word_id": "w5-43",
+      "lesson": 6,
+      "sentence": "Tu es ___ ce soir ?",
+      "answer": "libre",
+      "zh": "你今晚有空吗？",
+      "distractors": [
+        "difficile",
+        "célèbre",
+        "sympathique"
+      ]
+    },
+    {
+      "id": "cz-058",
+      "word_id": "w5-33",
+      "lesson": 5,
+      "sentence": "Il y a sept jours dans une ___ .",
+      "answer": "semaine",
+      "zh": "一周有七天。",
+      "distractors": [
+        "mois",
+        "jour",
+        "an"
+      ]
+    },
+    {
+      "id": "cz-059",
+      "word_id": "w5-35",
+      "lesson": 5,
+      "sentence": "Il y a douze ___ dans un an.",
+      "answer": "mois",
+      "zh": "一年有十二个月。",
+      "distractors": [
+        "semaine",
+        "jour",
+        "an"
+      ]
+    },
+    {
+      "id": "cz-060",
+      "word_id": "w5-31",
+      "lesson": 5,
+      "sentence": "Je vais au cinéma deux ___ par mois.",
+      "answer": "fois",
+      "zh": "我每月去两次电影院。",
+      "distractors": [
+        "semaine",
+        "an",
+        "jour"
+      ]
+    },
+    {
+      "id": "cz-061",
+      "word_id": "w5-2",
+      "lesson": 5,
+      "sentence": "C'est une ___ difficile.",
+      "answer": "enquête",
+      "zh": "这是一项困难的调查。",
+      "distractors": [
+        "question",
+        "activité",
+        "publicité"
+      ]
+    },
+    {
+      "id": "cz-062",
+      "word_id": "w5-1",
+      "lesson": 5,
+      "sentence": "J'ai une ___ .",
+      "answer": "question",
+      "zh": "我有一个问题。",
+      "distractors": [
+        "enquête",
+        "activité",
+        "publicité"
+      ]
+    },
+    {
+      "id": "cz-063",
+      "word_id": "w5-7",
+      "lesson": 5,
+      "sentence": "C'est une ___ sportive.",
+      "answer": "activité",
+      "zh": "这是一项体育活动。",
+      "distractors": [
+        "culture",
+        "classe",
+        "question"
+      ]
+    },
+    {
+      "id": "cz-064",
+      "word_id": "w5-65",
+      "lesson": 5,
+      "sentence": "J'ai un ___ avec elle.",
+      "answer": "rendez-vous",
+      "zh": "我和她有个约会。",
+      "distractors": [
+        "contact",
+        "travail",
+        "cadeau"
+      ]
+    },
+    {
+      "id": "cz-065",
+      "word_id": "w5-56",
+      "lesson": 6,
+      "sentence": "Je suis libre ce ___ .",
+      "answer": "week-end",
+      "zh": "我这个周末有空。",
+      "distractors": [
+        "jour",
+        "mois",
+        "soir"
+      ]
+    },
+    {
+      "id": "cz-066",
+      "word_id": "w5-58",
+      "lesson": 5,
+      "sentence": "Elle fait du ___ .",
+      "answer": "yoga",
+      "zh": "她做瑜伽。",
+      "distractors": [
+        "jogging",
+        "vélo",
+        "tennis"
+      ]
+    },
+    {
+      "id": "cz-067",
+      "word_id": "w5-59",
+      "lesson": 5,
+      "sentence": "Il joue du ___ .",
+      "answer": "violon",
+      "zh": "他拉小提琴。",
+      "distractors": [
+        "musique",
+        "tennis",
+        "football"
+      ]
+    },
+    {
+      "id": "cz-068",
+      "word_id": "w5-39",
+      "lesson": 5,
+      "sentence": "Il y a un ___ dans la rue.",
+      "answer": "magasin",
+      "zh": "街上有一家商店。",
+      "distractors": [
+        "cinéma",
+        "parc",
+        "dortoir"
+      ]
+    },
+    {
+      "id": "cz-069",
+      "word_id": "w5-40",
+      "lesson": 5,
+      "sentence": "Il est dans un ___ de sport.",
+      "answer": "club",
+      "zh": "他在一个体育俱乐部。",
+      "distractors": [
+        "dortoir",
+        "magasin",
+        "département"
+      ]
+    },
+    {
+      "id": "cz-070",
+      "word_id": "w5-3",
+      "lesson": 6,
+      "sentence": "C'est la nouvelle ___ .",
+      "answer": "génération",
+      "zh": "这是新的一代。",
+      "distractors": [
+        "culture",
+        "question",
+        "publicité"
+      ]
+    },
+    {
+      "id": "cz-071",
+      "word_id": "w5-29",
+      "lesson": 5,
+      "sentence": "Il ne dort ___ .",
+      "answer": "jamais",
+      "zh": "他从不睡觉。",
+      "distractors": [
+        "souvent",
+        "rarement",
+        "aussi"
+      ]
+    },
+    {
+      "id": "cz-072",
+      "word_id": "w5-27",
+      "lesson": 6,
+      "sentence": "Il va ___ au cinéma.",
+      "answer": "souvent",
+      "zh": "他经常去电影院。",
+      "distractors": [
+        "jamais",
+        "rarement",
+        "trop"
+      ]
+    },
+    {
+      "id": "cz-073",
+      "word_id": "w6-1",
+      "lesson": 6,
+      "sentence": "J'aime ma ___ .",
+      "answer": "famille",
+      "zh": "我爱我的家人。",
+      "distractors": [
+        "classe",
+        "culture",
+        "musique"
+      ]
+    },
+    {
+      "id": "cz-074",
+      "word_id": "w6-12",
+      "lesson": 6,
+      "sentence": "C'est ma ___ .",
+      "answer": "fille",
+      "zh": "这是我的女儿。",
+      "distractors": [
+        "mère",
+        "sœur",
+        "nièce"
+      ]
+    },
+    {
+      "id": "cz-075",
+      "word_id": "w6-24",
+      "lesson": 6,
+      "sentence": "Ma ___ est sympathique.",
+      "answer": "mère",
+      "zh": "我妈妈很友好。",
+      "distractors": [
+        "sœur",
+        "nièce",
+        "fille"
+      ]
+    },
+    {
+      "id": "cz-076",
+      "word_id": "w6-31",
+      "lesson": 6,
+      "sentence": "Mon ___ est avocat.",
+      "answer": "père",
+      "zh": "我爸爸是律师。",
+      "distractors": [
+        "frère",
+        "oncle",
+        "voisin"
+      ]
+    },
+    {
+      "id": "cz-077",
+      "word_id": "w6-36",
+      "lesson": 6,
+      "sentence": "Mon ___ est étudiant.",
+      "answer": "frère",
+      "zh": "我哥哥是大学生。",
+      "distractors": [
+        "père",
+        "oncle",
+        "voisin"
+      ]
+    },
+    {
+      "id": "cz-078",
+      "word_id": "w6-37",
+      "lesson": 6,
+      "sentence": "Ma ___ est journaliste.",
+      "answer": "sœur",
+      "zh": "我姐姐是记者。",
+      "distractors": [
+        "mère",
+        "nièce",
+        "fille"
+      ]
+    },
+    {
+      "id": "cz-079",
+      "word_id": "w6-40",
+      "lesson": 6,
+      "sentence": "Ma ___ a dix ans.",
+      "answer": "nièce",
+      "zh": "我侄女十岁。",
+      "distractors": [
+        "sœur",
+        "mère",
+        "fille"
+      ]
+    },
+    {
+      "id": "cz-080",
+      "word_id": "w6-42",
+      "lesson": 6,
+      "sentence": "Mon ___ est architecte.",
+      "answer": "oncle",
+      "zh": "我叔叔是建筑师。",
+      "distractors": [
+        "frère",
+        "père",
+        "voisin"
+      ]
+    },
+    {
+      "id": "cz-081",
+      "word_id": "w6-35",
+      "lesson": 6,
+      "sentence": "Ma ___ est remariée.",
+      "answer": "belle-mère",
+      "zh": "我的继母再婚了。",
+      "distractors": [
+        "mère",
+        "sœur",
+        "nièce"
+      ]
+    },
+    {
+      "id": "cz-082",
+      "word_id": "w6-48",
+      "lesson": 6,
+      "sentence": "Il y a un ___ dans le parc.",
+      "answer": "chat",
+      "zh": "公园里有一只猫。",
+      "distractors": [
+        "enfant",
+        "invité",
+        "voisin"
+      ]
+    },
+    {
+      "id": "cz-083",
+      "word_id": "w6-6",
+      "lesson": 6,
+      "sentence": "Il y a un ___ dans la classe.",
+      "answer": "invité",
+      "zh": "教室里有一位客人。",
+      "distractors": [
+        "enfant",
+        "voisin",
+        "chat"
+      ]
+    },
+    {
+      "id": "cz-084",
+      "word_id": "w6-14",
+      "lesson": 6,
+      "sentence": "Elle a un ___ de cinq ans.",
+      "answer": "enfant",
+      "zh": "她有一个五岁的孩子。",
+      "distractors": [
+        "chat",
+        "invité",
+        "voisin"
+      ]
+    },
+    {
+      "id": "cz-085",
+      "word_id": "w6-2",
+      "lesson": 6,
+      "sentence": "C'est ___ !",
+      "answer": "chouette",
+      "zh": "太棒了！",
+      "distractors": [
+        "difficile",
+        "célèbre",
+        "libre"
+      ]
+    },
+    {
+      "id": "cz-086",
+      "word_id": "w6-13",
+      "lesson": 6,
+      "sentence": "C'est mon ___ ami.",
+      "answer": "unique",
+      "zh": "这是我唯一的朋友。",
+      "distractors": [
+        "petit",
+        "bon",
+        "célèbre"
+      ]
+    },
+    {
+      "id": "cz-087",
+      "word_id": "w6-38",
+      "lesson": 6,
+      "sentence": "Ton frère est ___ .",
+      "answer": "sympathique",
+      "zh": "你哥哥很友好。",
+      "distractors": [
+        "difficile",
+        "célèbre",
+        "libre"
+      ]
+    },
+    {
+      "id": "cz-088",
+      "word_id": "w6-33",
+      "lesson": 6,
+      "sentence": "C'est un ___ film.",
+      "answer": "nouveau",
+      "zh": "这是一部新电影。",
+      "distractors": [
+        "petit",
+        "bon",
+        "célèbre"
+      ]
+    },
+    {
+      "id": "cz-089",
+      "word_id": "w6-45",
+      "lesson": 6,
+      "sentence": "Il apprend le ___ .",
+      "answer": "droit",
+      "zh": "他学法律。",
+      "distractors": [
+        "français",
+        "anglais",
+        "allemand"
+      ]
+    },
+    {
+      "id": "cz-090",
+      "word_id": "w6-49",
+      "lesson": 6,
+      "sentence": "L'___ est dans la classe.",
+      "answer": "écran",
+      "zh": "屏幕在教室里。",
+      "distractors": [
+        "chat",
+        "document",
+        "cadeau"
+      ]
+    },
+    {
+      "id": "cz-091",
+      "word_id": "w6-5",
+      "lesson": 6,
+      "sentence": "Il dort le ___ .",
+      "answer": "soir",
+      "zh": "他晚上睡觉。",
+      "distractors": [
+        "jour",
+        "mois",
+        "week-end"
+      ]
+    },
+    {
+      "id": "cz-092",
+      "word_id": "w6-52",
+      "lesson": 6,
+      "sentence": "Il habite ___ .",
+      "answer": "loin",
+      "zh": "他住得很远。",
+      "distractors": [
+        "bien",
+        "aussi",
+        "souvent"
+      ]
+    },
+    {
+      "id": "cz-093",
+      "word_id": "w6-47",
+      "lesson": 6,
+      "sentence": "___ père est avocat.",
+      "answer": "Notre",
+      "zh": "我们的爸爸是律师。",
+      "distractors": [
+        "Mon",
+        "Votre",
+        "Leurs"
+      ]
+    },
+    {
+      "id": "cz-094",
+      "word_id": "w6-57",
+      "lesson": 6,
+      "sentence": "Ce sont ___ parents.",
+      "answer": "vos",
+      "zh": "这是你们的父母。",
+      "distractors": [
+        "mes",
+        "leurs",
+        "nos"
+      ]
+    },
+    {
+      "id": "cz-095",
+      "word_id": "w6-16",
+      "lesson": 6,
+      "sentence": "J'aime ___ parents.",
+      "answer": "mes",
+      "zh": "我爱我的父母。",
+      "distractors": [
+        "vos",
+        "leurs",
+        "nos"
+      ]
+    },
+    {
+      "id": "cz-096",
+      "word_id": "w6-20",
+      "lesson": 6,
+      "sentence": "Ce sont ___ enfants.",
+      "answer": "leurs",
+      "zh": "这是他们的孩子。",
+      "distractors": [
+        "mes",
+        "vos",
+        "nos"
+      ]
+    },
+    {
+      "id": "cz-097",
+      "word_id": "w6-26",
+      "lesson": 6,
+      "sentence": "Je parle ___ français.",
+      "answer": "un peu",
+      "zh": "我会说一点法语。",
+      "distractors": [
+        "beaucoup",
+        "bien",
+        "très"
+      ]
+    },
+    {
+      "id": "cz-098",
+      "word_id": "w6-3",
+      "lesson": 6,
+      "sentence": "C'est un ___ .",
+      "answer": "arbre généalogique",
+      "zh": "这是一张家谱图。",
+      "distractors": [
+        "film",
+        "document",
+        "jeu"
+      ]
+    },
+    {
+      "id": "cz-099",
+      "word_id": "w6-50",
+      "lesson": 6,
+      "sentence": "___ , il est français.",
+      "answer": "En fait",
+      "zh": "其实他是法国人。",
+      "distractors": [
+        "Alors",
+        "Aussi",
+        "Donc"
+      ]
+    },
+    {
+      "id": "cz-100",
+      "word_id": "w6-55",
+      "lesson": 6,
+      "sentence": "Il dort ___ .",
+      "answer": "tout le temps",
+      "zh": "他一直在睡觉。",
+      "distractors": [
+        "souvent",
+        "rarement",
+        "jamais"
+      ]
+    }
+  ],
+  "word_order": [
+    {
+      "id": "wo-001",
+      "word_id": "w1-9",
+      "lesson": 3,
+      "chunks": [
+        "Je",
+        "vais",
+        "au",
+        "parc"
+      ],
+      "accepted": [
+        "Je vais au parc."
+      ],
+      "zh": "我去公园。"
+    },
+    {
+      "id": "wo-002",
+      "word_id": "w3-38",
+      "lesson": 3,
+      "chunks": [
+        "Le",
+        "parc",
+        "est",
+        "très",
+        "joli"
+      ],
+      "accepted": [
+        "Le parc est très joli."
+      ],
+      "zh": "公园很漂亮。"
+    },
+    {
+      "id": "wo-003",
+      "word_id": "w1-4",
+      "lesson": 3,
+      "chunks": [
+        "Je",
+        "suis",
+        "dans",
+        "la",
+        "classe"
+      ],
+      "accepted": [
+        "Je suis dans la classe."
+      ],
+      "zh": "我在教室里。"
+    },
+    {
+      "id": "wo-004",
+      "word_id": "w2-14",
+      "lesson": 2,
+      "chunks": [
+        "J'aime",
+        "la",
+        "culture",
+        "française"
+      ],
+      "accepted": [
+        "J'aime la culture française."
+      ],
+      "zh": "我喜欢法国文化。"
+    },
+    {
+      "id": "wo-005",
+      "word_id": "w3-39",
+      "lesson": 3,
+      "chunks": [
+        "Il",
+        "y",
+        "a",
+        "une",
+        "fleur",
+        "dans",
+        "le",
+        "parc"
+      ],
+      "accepted": [
+        "Il y a une fleur dans le parc."
+      ],
+      "zh": "公园里有一朵花。"
+    },
+    {
+      "id": "wo-006",
+      "word_id": "w3-16",
+      "lesson": 3,
+      "chunks": [
+        "Il",
+        "est",
+        "au",
+        "travail"
+      ],
+      "accepted": [
+        "Il est au travail."
+      ],
+      "zh": "他在上班。"
+    },
+    {
+      "id": "wo-007",
+      "word_id": "w3-9",
+      "lesson": 3,
+      "chunks": [
+        "La",
+        "rue",
+        "est",
+        "très",
+        "jolie"
+      ],
+      "accepted": [
+        "La rue est très jolie."
+      ],
+      "zh": "这条街很漂亮。"
+    },
+    {
+      "id": "wo-008",
+      "word_id": "w3-22",
+      "lesson": 3,
+      "chunks": [
+        "Mon",
+        "voisin",
+        "est",
+        "avocat"
+      ],
+      "accepted": [
+        "Mon voisin est avocat."
+      ],
+      "zh": "我的邻居是律师。"
+    },
+    {
+      "id": "wo-009",
+      "word_id": "w4-11",
+      "lesson": 4,
+      "chunks": [
+        "J'aime",
+        "la",
+        "musique",
+        "française"
+      ],
+      "accepted": [
+        "J'aime la musique française."
+      ],
+      "zh": "我喜欢法国音乐。"
+    },
+    {
+      "id": "wo-010",
+      "word_id": "w4-17",
+      "lesson": 4,
+      "chunks": [
+        "Nous",
+        "allons",
+        "au",
+        "cinéma"
+      ],
+      "accepted": [
+        "Nous allons au cinéma."
+      ],
+      "zh": "我们去看电影。"
+    },
+    {
+      "id": "wo-011",
+      "word_id": "w4-31",
+      "lesson": 4,
+      "chunks": [
+        "C'est",
+        "un",
+        "cadeau",
+        "pour",
+        "toi"
+      ],
+      "accepted": [
+        "C'est un cadeau pour toi."
+      ],
+      "zh": "这是给你的礼物。"
+    },
+    {
+      "id": "wo-012",
+      "word_id": "w4-8",
+      "lesson": 4,
+      "chunks": [
+        "Le",
+        "français",
+        "est",
+        "une",
+        "langue",
+        "difficile"
+      ],
+      "accepted": [
+        "Le français est une langue difficile."
+      ],
+      "zh": "法语是一门难学的语言。"
+    },
+    {
+      "id": "wo-013",
+      "word_id": "w5-12",
+      "lesson": 5,
+      "chunks": [
+        "Je",
+        "fais",
+        "du",
+        "sport",
+        "le",
+        "week-end"
+      ],
+      "accepted": [
+        "Je fais du sport le week-end."
+      ],
+      "zh": "我周末做运动。"
+    },
+    {
+      "id": "wo-014",
+      "word_id": "w5-54",
+      "lesson": 5,
+      "chunks": [
+        "Il",
+        "joue",
+        "au",
+        "tennis"
+      ],
+      "accepted": [
+        "Il joue au tennis."
+      ],
+      "zh": "他打网球。"
+    },
+    {
+      "id": "wo-015",
+      "word_id": "w5-15",
+      "lesson": 5,
+      "chunks": [
+        "Elle",
+        "va",
+        "au",
+        "travail",
+        "en",
+        "vélo"
+      ],
+      "accepted": [
+        "Elle va au travail en vélo."
+      ],
+      "zh": "她骑自行车上班。"
+    },
+    {
+      "id": "wo-016",
+      "word_id": "w5-18",
+      "lesson": 5,
+      "chunks": [
+        "Nous",
+        "allons",
+        "au",
+        "théâtre"
+      ],
+      "accepted": [
+        "Nous allons au théâtre."
+      ],
+      "zh": "我们去剧院。"
+    },
+    {
+      "id": "wo-017",
+      "word_id": "w5-28",
+      "lesson": 5,
+      "chunks": [
+        "Je",
+        "vais",
+        "à",
+        "la",
+        "médiathèque"
+      ],
+      "accepted": [
+        "Je vais à la médiathèque."
+      ],
+      "zh": "我去多媒体图书馆。"
+    },
+    {
+      "id": "wo-018",
+      "word_id": "w5-11",
+      "lesson": 5,
+      "chunks": [
+        "Il",
+        "est",
+        "à",
+        "l'université"
+      ],
+      "accepted": [
+        "Il est à l'université."
+      ],
+      "zh": "他在大学。"
+    },
+    {
+      "id": "wo-019",
+      "word_id": "w1-2",
+      "lesson": 2,
+      "chunks": [
+        "Quel",
+        "jour",
+        "est-ce"
+      ],
+      "accepted": [
+        "Quel jour est-ce ?"
+      ],
+      "zh": "今天星期几？"
+    },
+    {
+      "id": "wo-020",
+      "word_id": "w6-1",
+      "lesson": 6,
+      "chunks": [
+        "Ma",
+        "famille",
+        "est",
+        "très",
+        "sympathique"
+      ],
+      "accepted": [
+        "Ma famille est très sympathique."
+      ],
+      "zh": "我的家人很友好。"
+    },
+    {
+      "id": "wo-021",
+      "word_id": "w6-48",
+      "lesson": 6,
+      "chunks": [
+        "Il",
+        "y",
+        "a",
+        "un",
+        "chat",
+        "dans",
+        "le",
+        "parc"
+      ],
+      "accepted": [
+        "Il y a un chat dans le parc."
+      ],
+      "zh": "公园里有一只猫。"
+    },
+    {
+      "id": "wo-022",
+      "word_id": "w6-31",
+      "lesson": 6,
+      "chunks": [
+        "Mon",
+        "père",
+        "est",
+        "architecte"
+      ],
+      "accepted": [
+        "Mon père est architecte."
+      ],
+      "zh": "我爸爸是建筑师。"
+    },
+    {
+      "id": "wo-023",
+      "word_id": "w6-37",
+      "lesson": 6,
+      "chunks": [
+        "Ma",
+        "sœur",
+        "est",
+        "journaliste"
+      ],
+      "accepted": [
+        "Ma sœur est journaliste."
+      ],
+      "zh": "我姐姐是记者。"
+    },
+    {
+      "id": "wo-024",
+      "word_id": "w6-14",
+      "lesson": 6,
+      "chunks": [
+        "Elle",
+        "a",
+        "un",
+        "enfant",
+        "de",
+        "cinq",
+        "ans"
+      ],
+      "accepted": [
+        "Elle a un enfant de cinq ans."
+      ],
+      "zh": "她有一个五岁的孩子。"
+    },
+    {
+      "id": "wo-025",
+      "word_id": "w6-17",
+      "lesson": 6,
+      "chunks": [
+        "Mes",
+        "parents",
+        "sont",
+        "architectes"
+      ],
+      "accepted": [
+        "Mes parents sont architectes."
+      ],
+      "zh": "我父母是建筑师。"
+    },
+    {
+      "id": "wo-026",
+      "word_id": "w5-56",
+      "lesson": 5,
+      "chunks": [
+        "Je",
+        "suis",
+        "libre",
+        "ce",
+        "week-end"
+      ],
+      "accepted": [
+        "Je suis libre ce week-end."
+      ],
+      "zh": "我这个周末有空。"
+    },
+    {
+      "id": "wo-027",
+      "word_id": "w6-23",
+      "lesson": 6,
+      "chunks": [
+        "Nous",
+        "sommes",
+        "en",
+        "vacances"
+      ],
+      "accepted": [
+        "Nous sommes en vacances."
+      ],
+      "zh": "我们在度假。"
+    },
+    {
+      "id": "wo-028",
+      "word_id": "w5-26",
+      "lesson": 6,
+      "chunks": [
+        "Je",
+        "dors",
+        "le",
+        "soir"
+      ],
+      "accepted": [
+        "Je dors le soir.",
+        "Le soir, je dors."
+      ],
+      "zh": "我晚上睡觉。"
+    },
+    {
+      "id": "wo-029",
+      "word_id": "w5-1",
+      "lesson": 5,
+      "chunks": [
+        "J'ai",
+        "une",
+        "question",
+        "pour",
+        "vous"
+      ],
+      "accepted": [
+        "J'ai une question pour vous."
+      ],
+      "zh": "我有一个问题问您。"
+    },
+    {
+      "id": "wo-030",
+      "word_id": "w5-65",
+      "lesson": 5,
+      "chunks": [
+        "J'ai",
+        "un",
+        "rendez-vous",
+        "avec",
+        "elle"
+      ],
+      "accepted": [
+        "J'ai un rendez-vous avec elle."
+      ],
+      "zh": "我和她有个约会。"
+    },
+    {
+      "id": "wo-031",
+      "word_id": "w6-15",
+      "lesson": 6,
+      "chunks": [
+        "Nous",
+        "voyons",
+        "un",
+        "film",
+        "ce",
+        "soir"
+      ],
+      "accepted": [
+        "Nous voyons un film ce soir."
+      ],
+      "zh": "我们今晚看电影。"
+    },
+    {
+      "id": "wo-032",
+      "word_id": "w6-49",
+      "lesson": 6,
+      "chunks": [
+        "Il",
+        "y",
+        "a",
+        "un",
+        "écran",
+        "dans",
+        "la",
+        "classe"
+      ],
+      "accepted": [
+        "Il y a un écran dans la classe."
+      ],
+      "zh": "教室里有一块屏幕。"
+    },
+    {
+      "id": "wo-033",
+      "word_id": "w2-28",
+      "lesson": 2,
+      "chunks": [
+        "Je",
+        "parle",
+        "français"
+      ],
+      "accepted": [
+        "Je parle français."
+      ],
+      "zh": "我说法语。"
+    },
+    {
+      "id": "wo-034",
+      "word_id": "w2-28",
+      "lesson": 3,
+      "chunks": [
+        "Elle",
+        "parle",
+        "anglais"
+      ],
+      "accepted": [
+        "Elle parle anglais."
+      ],
+      "zh": "她说英语。"
+    },
+    {
+      "id": "wo-035",
+      "word_id": "w6-44",
+      "lesson": 6,
+      "chunks": [
+        "C'est",
+        "un",
+        "film",
+        "différent"
+      ],
+      "accepted": [
+        "C'est un film différent."
+      ],
+      "zh": "这是一部不同的电影。"
+    }
+  ],
+  "context_fill": [
+    {
+      "id": "cf-001",
+      "word_id": "w1-9",
+      "lesson": 3,
+      "sentence": "Je ___ au parc.",
+      "lemma": "aller",
+      "hint": "aller，现在时，第一人称单数",
+      "answer": "vais",
+      "zh": "我去公园。"
+    },
+    {
+      "id": "cf-002",
+      "word_id": "w1-20",
+      "lesson": 3,
+      "sentence": "Comment tu ___ ?",
+      "lemma": "s'appeler",
+      "hint": "s'appeler，现在时，第二人称单数；自反代词要写出来",
+      "answer": "t'appelles",
+      "zh": "你叫什么名字？"
+    },
+    {
+      "id": "cf-003",
+      "word_id": "w1-9",
+      "lesson": 4,
+      "sentence": "Nous ___ au cinéma.",
+      "lemma": "aller",
+      "hint": "aller，现在时，第一人称复数",
+      "answer": "allons",
+      "zh": "我们去电影院。"
+    },
+    {
+      "id": "cf-004",
+      "word_id": "w2-2",
+      "lesson": 2,
+      "sentence": "Je ___ étudiant.",
+      "lemma": "être",
+      "hint": "être，现在时，第一人称单数",
+      "answer": "suis",
+      "zh": "我是大学生。"
+    },
+    {
+      "id": "cf-005",
+      "word_id": "w2-2",
+      "lesson": 2,
+      "sentence": "Vous ___ journaliste ?",
+      "lemma": "être",
+      "hint": "être，现在时，第二人称复数 / 敬称",
+      "answer": "êtes",
+      "zh": "您是记者吗？"
+    },
+    {
+      "id": "cf-006",
+      "word_id": "w2-2",
+      "lesson": 2,
+      "sentence": "Ils ___ étudiants.",
+      "lemma": "être",
+      "hint": "être，现在时，第三人称复数",
+      "answer": "sont",
+      "zh": "他们是大学生。"
+    },
+    {
+      "id": "cf-007",
+      "word_id": "w3-34",
+      "lesson": 3,
+      "sentence": "J'___ vingt ans.",
+      "lemma": "avoir",
+      "hint": "avoir，现在时，第一人称单数；题干已给出 j'",
+      "answer": "ai",
+      "zh": "我二十岁。"
+    },
+    {
+      "id": "cf-008",
+      "word_id": "w3-34",
+      "lesson": 4,
+      "sentence": "Elle ___ un cadeau.",
+      "lemma": "avoir",
+      "hint": "avoir，现在时，第三人称单数",
+      "answer": "a",
+      "zh": "她有一个礼物。"
+    },
+    {
+      "id": "cf-009",
+      "word_id": "w3-14",
+      "lesson": 3,
+      "sentence": "Qu'est-ce que tu ___ ?",
+      "lemma": "faire",
+      "hint": "faire，现在时，第二人称单数",
+      "answer": "fais",
+      "zh": "你在做什么？"
+    },
+    {
+      "id": "cf-010",
+      "word_id": "w3-14",
+      "lesson": 5,
+      "sentence": "Nous ___ du sport.",
+      "lemma": "faire",
+      "hint": "faire，现在时，第一人称复数",
+      "answer": "faisons",
+      "zh": "我们做运动。"
+    },
+    {
+      "id": "cf-011",
+      "word_id": "w3-7",
+      "lesson": 3,
+      "sentence": "Où tu ___ ?",
+      "lemma": "habiter",
+      "hint": "habiter，现在时，第二人称单数",
+      "answer": "habites",
+      "zh": "你住在哪儿？"
+    },
+    {
+      "id": "cf-012",
+      "word_id": "w3-20",
+      "lesson": 3,
+      "sentence": "Je ___ mon voisin.",
+      "lemma": "rencontrer",
+      "hint": "rencontrer，现在时，第一人称单数",
+      "answer": "rencontre",
+      "zh": "我遇见我的邻居。"
+    },
+    {
+      "id": "cf-013",
+      "word_id": "w4-1",
+      "lesson": 4,
+      "sentence": "Je vous ___ mon ami.",
+      "lemma": "présenter",
+      "hint": "présenter，现在时，第一人称单数",
+      "answer": "présente",
+      "zh": "我向您介绍我的朋友。"
+    },
+    {
+      "id": "cf-014",
+      "word_id": "w4-2",
+      "lesson": 4,
+      "sentence": "Elle ___ .",
+      "lemma": "se présenter",
+      "hint": "se présenter，现在时，第三人称单数；自反代词要写出来",
+      "answer": "se présente",
+      "zh": "她自我介绍。"
+    },
+    {
+      "id": "cf-015",
+      "word_id": "w4-20",
+      "lesson": 4,
+      "sentence": "Nous ___ beaucoup.",
+      "lemma": "voyager",
+      "hint": "voyager，现在时，第一人称复数；注意 -ger 动词",
+      "answer": "voyageons",
+      "zh": "我们经常旅行。"
+    },
+    {
+      "id": "cf-016",
+      "word_id": "w4-21",
+      "lesson": 4,
+      "sentence": "Il ___ un cadeau.",
+      "lemma": "vouloir",
+      "hint": "vouloir，现在时，第三人称单数",
+      "answer": "veut",
+      "zh": "他想要一个礼物。"
+    },
+    {
+      "id": "cf-017",
+      "word_id": "w4-22",
+      "lesson": 5,
+      "sentence": "Je ___ ce film.",
+      "lemma": "connaître",
+      "hint": "connaître，现在时，第一人称单数",
+      "answer": "connais",
+      "zh": "我知道这部电影。"
+    },
+    {
+      "id": "cf-018",
+      "word_id": "w4-30",
+      "lesson": 4,
+      "sentence": "Elle ___ son cadeau.",
+      "lemma": "chercher",
+      "hint": "chercher，现在时，第三人称单数",
+      "answer": "cherche",
+      "zh": "她在找她的礼物。"
+    },
+    {
+      "id": "cf-019",
+      "word_id": "w4-33",
+      "lesson": 4,
+      "sentence": "J'___ le français.",
+      "lemma": "apprendre",
+      "hint": "apprendre，现在时，第一人称单数；题干已给出 j'",
+      "answer": "apprends",
+      "zh": "我学法语。"
+    },
+    {
+      "id": "cf-020",
+      "word_id": "w5-6",
+      "lesson": 5,
+      "sentence": "Il ___ le tennis.",
+      "lemma": "pratiquer",
+      "hint": "pratiquer，现在时，第三人称单数",
+      "answer": "pratique",
+      "zh": "他打网球。"
+    },
+    {
+      "id": "cf-021",
+      "word_id": "w5-21",
+      "lesson": 5,
+      "sentence": "Elle ___ le document.",
+      "lemma": "lire",
+      "hint": "lire，现在时，第三人称单数",
+      "answer": "lit",
+      "zh": "她读文件。"
+    },
+    {
+      "id": "cf-022",
+      "word_id": "w5-23",
+      "lesson": 5,
+      "sentence": "Nous ___ au football.",
+      "lemma": "jouer",
+      "hint": "jouer，现在时，第一人称复数",
+      "answer": "jouons",
+      "zh": "我们踢足球。"
+    },
+    {
+      "id": "cf-023",
+      "word_id": "w5-26",
+      "lesson": 6,
+      "sentence": "Il ___ le soir.",
+      "lemma": "dormir",
+      "hint": "dormir，现在时，第三人称单数",
+      "answer": "dort",
+      "zh": "他晚上睡觉。"
+    },
+    {
+      "id": "cf-024",
+      "word_id": "w5-38",
+      "lesson": 5,
+      "sentence": "Elle ___ un cadeau.",
+      "lemma": "proposer",
+      "hint": "proposer，现在时，第三人称单数",
+      "answer": "propose",
+      "zh": "她提议送一个礼物。"
+    },
+    {
+      "id": "cf-025",
+      "word_id": "w5-41",
+      "lesson": 6,
+      "sentence": "Ce document ___ la famille.",
+      "lemma": "concerner",
+      "hint": "concerner，现在时，第三人称单数",
+      "answer": "concerne",
+      "zh": "这份文件涉及家庭。"
+    },
+    {
+      "id": "cf-026",
+      "word_id": "w5-51",
+      "lesson": 5,
+      "sentence": "On ___ ?",
+      "lemma": "se tutoyer",
+      "hint": "se tutoyer，现在时，第三人称单数（on）；自反代词要写出来",
+      "answer": "se tutoie",
+      "zh": "我们以你相称吧？"
+    },
+    {
+      "id": "cf-027",
+      "word_id": "w6-11",
+      "lesson": 6,
+      "sentence": "Il ___ bonjour.",
+      "lemma": "dire",
+      "hint": "dire，现在时，第三人称单数",
+      "answer": "dit",
+      "zh": "他说你好。"
+    },
+    {
+      "id": "cf-028",
+      "word_id": "w6-15",
+      "lesson": 6,
+      "sentence": "Je ___ un film.",
+      "lemma": "voir",
+      "hint": "voir，现在时，第一人称单数",
+      "answer": "vois",
+      "zh": "我看电影。"
+    },
+    {
+      "id": "cf-029",
+      "word_id": "w6-19",
+      "lesson": 6,
+      "sentence": "Elle ___ ses petits-enfants.",
+      "lemma": "gâter",
+      "hint": "gâter，现在时，第三人称单数",
+      "answer": "gâte",
+      "zh": "她宠爱她的孙辈。"
+    },
+    {
+      "id": "cf-030",
+      "word_id": "w6-22",
+      "lesson": 6,
+      "sentence": "Ils ___ ce soir.",
+      "lemma": "partir",
+      "hint": "partir，现在时，第三人称复数",
+      "answer": "partent",
+      "zh": "他们今晚出发。"
+    },
+    {
+      "id": "cf-031",
+      "word_id": "w6-29",
+      "lesson": 6,
+      "sentence": "Je ___ le rendez-vous.",
+      "lemma": "oublier",
+      "hint": "oublier，现在时，第一人称单数",
+      "answer": "oublie",
+      "zh": "我忘了约会。"
+    },
+    {
+      "id": "cf-032",
+      "word_id": "w6-54",
+      "lesson": 6,
+      "sentence": "Je ___ à mes vacances.",
+      "lemma": "penser",
+      "hint": "penser，现在时，第一人称单数",
+      "answer": "pense",
+      "zh": "我想起我的假期。"
+    },
+    {
+      "id": "cf-033",
+      "word_id": "w3-28",
+      "lesson": 3,
+      "sentence": "La fleur est ___ .",
+      "lemma": "joli",
+      "hint": "形容词与阴性单数 fleur 配合",
+      "answer": "jolie",
+      "zh": "这朵花很漂亮。"
+    },
+    {
+      "id": "cf-034",
+      "word_id": "w1-1",
+      "lesson": 3,
+      "sentence": "C'est ma ___ classe.",
+      "lemma": "premier",
+      "hint": "形容词与阴性单数 classe 配合",
+      "answer": "première",
+      "zh": "这是我的第一个班。"
+    },
+    {
+      "id": "cf-035",
+      "word_id": "w5-8",
+      "lesson": 5,
+      "sentence": "C'est une activité ___ .",
+      "lemma": "sportif",
+      "hint": "形容词与阴性单数 activité 配合",
+      "answer": "sportive",
+      "zh": "这是一项体育活动。"
+    },
+    {
+      "id": "cf-036",
+      "word_id": "w6-18",
+      "lesson": 6,
+      "sentence": "Ma mère est ___ .",
+      "lemma": "compréhensif",
+      "hint": "形容词与阴性单数 mère 配合",
+      "answer": "compréhensive",
+      "zh": "我妈妈很理解人。"
+    },
+    {
+      "id": "cf-037",
+      "word_id": "w6-28",
+      "lesson": 6,
+      "sentence": "Mon père est ___ .",
+      "lemma": "protecteur",
+      "hint": "形容词与阳性单数 père 配合",
+      "answer": "protecteur",
+      "zh": "我爸爸很保护人。"
+    },
+    {
+      "id": "cf-038",
+      "word_id": "w6-33",
+      "lesson": 6,
+      "sentence": "C'est une ___ famille.",
+      "lemma": "nouveau",
+      "hint": "形容词与阴性单数 famille 配合；注意 nouvelle",
+      "answer": "nouvelle",
+      "zh": "这是一个新家庭。"
+    },
+    {
+      "id": "cf-039",
+      "word_id": "w4-7",
+      "lesson": 4,
+      "sentence": "Elle est ___ .",
+      "lemma": "divorcé",
+      "hint": "形容词与阴性单数 elle 配合",
+      "answer": "divorcée",
+      "zh": "她离婚了。"
+    },
+    {
+      "id": "cf-040",
+      "word_id": "w6-44",
+      "lesson": 6,
+      "sentence": "C'est une femme ___ .",
+      "lemma": "différent",
+      "hint": "形容词与阴性单数 femme 配合",
+      "answer": "différente",
+      "zh": "这是一个与众不同的女人。"
+    }
+  ],
+  "translate": [
+    {
+      "id": "tr-001",
+      "word_id": "w3-38",
+      "lesson": 3,
+      "zh": "我去公园。",
+      "accepted": [
+        "Je vais au parc.",
+        "Je vais au parc"
+      ]
+    },
+    {
+      "id": "tr-002",
+      "word_id": "w1-4",
+      "lesson": 2,
+      "zh": "我在教室里。",
+      "accepted": [
+        "Je suis dans la classe.",
+        "Je suis dans la classe"
+      ]
+    },
+    {
+      "id": "tr-003",
+      "word_id": "w2-16",
+      "lesson": 2,
+      "zh": "我是大学生。",
+      "accepted": [
+        "Je suis étudiant.",
+        "Je suis étudiante."
+      ]
+    },
+    {
+      "id": "tr-004",
+      "word_id": "w2-11",
+      "lesson": 2,
+      "zh": "她是记者。",
+      "accepted": [
+        "Elle est journaliste."
+      ]
+    },
+    {
+      "id": "tr-005",
+      "word_id": "w3-16",
+      "lesson": 3,
+      "zh": "他在上班。",
+      "accepted": [
+        "Il est au travail."
+      ]
+    },
+    {
+      "id": "tr-006",
+      "word_id": "w3-9",
+      "lesson": 3,
+      "zh": "这条街很漂亮。",
+      "accepted": [
+        "La rue est très jolie.",
+        "La rue est jolie."
+      ]
+    },
+    {
+      "id": "tr-007",
+      "word_id": "w4-11",
+      "lesson": 4,
+      "zh": "我喜欢法国音乐。",
+      "accepted": [
+        "J'aime la musique française."
+      ]
+    },
+    {
+      "id": "tr-008",
+      "word_id": "w4-31",
+      "lesson": 4,
+      "zh": "这是给你的礼物。",
+      "accepted": [
+        "C'est un cadeau pour toi.",
+        "C'est un cadeau pour vous."
+      ]
+    },
+    {
+      "id": "tr-009",
+      "word_id": "w5-54",
+      "lesson": 5,
+      "zh": "他打网球。",
+      "accepted": [
+        "Il joue au tennis."
+      ]
+    },
+    {
+      "id": "tr-010",
+      "word_id": "w5-28",
+      "lesson": 5,
+      "zh": "我去多媒体图书馆。",
+      "accepted": [
+        "Je vais à la médiathèque."
+      ]
+    },
+    {
+      "id": "tr-011",
+      "word_id": "w6-1",
+      "lesson": 6,
+      "zh": "我的家人很友好。",
+      "accepted": [
+        "Ma famille est très sympathique.",
+        "Ma famille est sympathique."
+      ]
+    },
+    {
+      "id": "tr-012",
+      "word_id": "w6-48",
+      "lesson": 6,
+      "zh": "公园里有一只猫。",
+      "accepted": [
+        "Il y a un chat dans le parc."
+      ]
+    },
+    {
+      "id": "tr-013",
+      "word_id": "w6-36",
+      "lesson": 6,
+      "zh": "我哥哥是大学生。",
+      "accepted": [
+        "Mon frère est étudiant."
+      ]
+    },
+    {
+      "id": "tr-014",
+      "word_id": "w6-24",
+      "lesson": 6,
+      "zh": "我妈妈是记者。",
+      "accepted": [
+        "Ma mère est journaliste."
+      ]
+    },
+    {
+      "id": "tr-015",
+      "word_id": "w6-5",
+      "lesson": 6,
+      "zh": "我今晚有空。",
+      "accepted": [
+        "Je suis libre ce soir."
+      ]
+    },
+    {
+      "id": "tr-016",
+      "word_id": "w5-42",
+      "lesson": 5,
+      "zh": "我没有时间。",
+      "accepted": [
+        "Je n'ai pas le temps.",
+        "Je n'ai pas de temps."
+      ]
+    },
+    {
+      "id": "tr-017",
+      "word_id": "w1-12",
+      "lesson": 3,
+      "zh": "非常感谢！",
+      "accepted": [
+        "Merci beaucoup !",
+        "Merci beaucoup."
+      ]
+    },
+    {
+      "id": "tr-018",
+      "word_id": "w2-23",
+      "lesson": 3,
+      "zh": "你叫什么名字？",
+      "accepted": [
+        "Quel est ton prénom ?",
+        "Comment tu t'appelles ?",
+        "Comment t'appelles-tu ?"
+      ]
+    },
+    {
+      "id": "tr-019",
+      "word_id": "w4-5",
+      "lesson": 4,
+      "zh": "你多大了？",
+      "accepted": [
+        "Quel âge as-tu ?",
+        "Quel âge avez-vous ?"
+      ]
+    },
+    {
+      "id": "tr-020",
+      "word_id": "w5-31",
+      "lesson": 5,
+      "zh": "我每周去两次电影院。",
+      "accepted": [
+        "Je vais au cinéma deux fois par semaine."
+      ]
+    },
+    {
+      "id": "tr-021",
+      "word_id": "w6-2",
+      "lesson": 6,
+      "zh": "太棒了！",
+      "accepted": [
+        "C'est chouette !",
+        "C'est chouette."
+      ]
+    },
+    {
+      "id": "tr-022",
+      "word_id": "w6-14",
+      "lesson": 6,
+      "zh": "她有一个五岁的孩子。",
+      "accepted": [
+        "Elle a un enfant de cinq ans."
+      ]
+    },
+    {
+      "id": "tr-023",
+      "word_id": "w6-23",
+      "lesson": 6,
+      "zh": "我们在度假。",
+      "accepted": [
+        "Nous sommes en vacances."
+      ]
+    }
+  ]
+}
