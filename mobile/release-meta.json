@@ -4,5 +4,6 @@
   "nativeVersion": "1.0.0",
   "minNativeVersion": "1.0.0",
   "githubRepo": "Luckymax-git/Francais-review",
+  "defaultServerUrl": "https://francais-review-luckymax.fly.dev",
   "changelog": "Initial release with Fly.io cloud sync and two-tier OTA updates."
 }

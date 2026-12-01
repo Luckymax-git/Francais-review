@@ -120,10 +120,19 @@ export function openConnectionModal({ ctx = null, reason = '', onSaved = null } 
     class: 'text-input',
     type: 'url',
     value: current.baseUrl,
-    placeholder: '留空使用当前同源；手机端填 https://你的应用名.fly.dev',
+    placeholder: '留空使用当前同源；手机端填 https://francais-review-luckymax.fly.dev',
     autocomplete: 'off',
     spellcheck: 'false',
   });
+  let urlEdited = false;
+  urlInput.addEventListener('input', () => { urlEdited = true; });
+  if (!current.baseUrl && isNativeApp()) {
+    loadMobileConfig().then((cfg) => {
+      if (!urlEdited && !urlInput.value && cfg?.defaultServerUrl && urlInput.isConnected) {
+        urlInput.value = cfg.defaultServerUrl;
+      }
+    }).catch(() => {});
+  }
   const tokenInput = el('input', {
     class: 'text-input',
     type: 'password',

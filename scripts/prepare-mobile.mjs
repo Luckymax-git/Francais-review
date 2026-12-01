@@ -37,6 +37,7 @@ export function prepareMobileAssets({
     nativeVersion,
     minNativeVersion,
     githubRepo: repo,
+    defaultServerUrl: String(meta.defaultServerUrl || ''),
     manifestUrl: `https://github.com/${repo}/releases/latest/download/update-manifest.json`,
   };
   fs.writeFileSync(path.join(wwwDir, 'mobile-config.json'), `${JSON.stringify(mobileConfig, null, 2)}\n`, 'utf8');

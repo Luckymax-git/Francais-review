@@ -83,9 +83,9 @@
 2. **云端后端异常（Fly.io 服务层）**：
    ```powershell
    # 查看历史发布版本
-   fly releases --image -a francais-review-yourname
+   fly releases --image -a francais-review-luckymax
    # 秒级回滚到上一个正常镜像
-   fly deploy --image <上一版的镜像引用> -a francais-review-yourname
+   fly deploy --image <上一版的镜像引用> -a francais-review-luckymax
    ```
 3. **前端热更出 Bug（手机 OTA 层）**：
    - `@capgo/capacitor-updater` 自带启动失败自动回滚（若新包未能走到 `notifyAppReady()`，下次重启会自动退回内置稳定版）。
@@ -96,5 +96,5 @@
 ## 四、定期巡检清单（每月 1 分钟）
 
 - [ ] 用 `.\scripts\fly-deploy.ps1 -Action backup-db` 拉一份云端进度冷备；
-- [ ] 检查 Fly.io 卷与 TTS 缓存占用：`fly ssh console -a <app> -C "df -h /data && ls /data/audio_cache | wc -l"`；
-- [ ] 如怀疑口令可能泄露，轮换 `APP_ACCESS_TOKEN`：`fly secrets set APP_ACCESS_TOKEN="<新随机串>" -a <app>`，然后在手机端与电脑浏览器「设置 → 云端连接」里更新一次口令。
+- [ ] 检查 Fly.io 卷与 TTS 缓存占用：`fly ssh console -a francais-review-luckymax -C "df -h /data && ls /data/audio_cache | wc -l"`；
+- [ ] 如怀疑口令可能泄露，轮换 `APP_ACCESS_TOKEN`：`fly secrets set APP_ACCESS_TOKEN="<新随机串>" -a francais-review-luckymax`，然后在手机端与电脑浏览器「设置 → 云端连接」里更新一次口令。

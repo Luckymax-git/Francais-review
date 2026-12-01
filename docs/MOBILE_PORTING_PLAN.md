@@ -65,16 +65,15 @@ flowchart TB
 
 ## 三、Phase 2：首次推上 GitHub 并生成 Android APK
 
-### 3.1 第一步：完善仓库名并首次推上 GitHub
-1. 在 GitHub 上新建一个**空仓库**（公开或私有均可，假设为 `https://github.com/你的用户名/francais-review.git`）。
-2. 修改 [mobile/release-meta.json](../mobile/release-meta.json) 中的 `"githubRepo"` 为 `"你的用户名/francais-review"`。
-3. 运行预演体检，确认零敏感文件泄露：
+### 3.1 第一步：确认仓库名并推送到 GitHub
+1. 你的 GitHub 仓库地址为 `https://github.com/Luckymax-git/Francais-review.git`（已写入 [mobile/release-meta.json](../mobile/release-meta.json) 的 `"githubRepo": "Luckymax-git/Francais-review"`）。
+2. 如需预演或再次同步本地改动到 GitHub，可执行：
    ```powershell
-   .\scripts\github-init-push.ps1 -RepoUrl "https://github.com/你的用户名/francais-review.git" -DryRun
+   .\scripts\github-init-push.ps1 -RepoUrl "https://github.com/Luckymax-git/Francais-review.git" -DryRun
    ```
-4. 确认无误后去掉 `-DryRun` 执行首次推送（脚本会自动安装 `.git/hooks/pre-push` 守卫）：
+3. 去掉 `-DryRun` 即可完成推送（脚本会自动挂载 `.git/hooks/pre-push` 防误推守卫）：
    ```powershell
-   .\scripts\github-init-push.ps1 -RepoUrl "https://github.com/你的用户名/francais-review.git"
+   .\scripts\github-init-push.ps1 -RepoUrl "https://github.com/Luckymax-git/Francais-review.git"
    ```
 
 ### 3.2 第二步：完成 Fly.io 部署与个人进度上传
@@ -155,7 +154,7 @@ npx cap sync android
 ### 3.5 第五步：手机安装与真机验收清单
 1. 用数据线或传输软件把 `.apk` 装上手机（本机已备有 `D:\ADB\adb.exe`，也可用 `adb install -r francais-review-v1.0.0.apk`）。
 2. 首次打开 App，若提示配置服务器：点击「**配置云端服务器 / 口令**」：
-   - **服务器地址**：`https://francais-review-yourname.fly.dev`
+   - **服务器地址**：`https://francais-review-luckymax.fly.dev`
    - **访问口令**：填入你在 Fly.io 配置的 `APP_ACCESS_TOKEN`
    - 点击「测试连接」→「保存并连接」。
 3. **真机验收 6 项**：

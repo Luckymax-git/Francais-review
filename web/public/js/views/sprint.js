@@ -481,18 +481,22 @@ export class SprintView {
 
     if (isMcq) {
       const options = item.options || [];
-      const grid = el('div', { class: item.kind === 'verb' ? 'verb-mcq-grid' : 'options-grid', role: 'group', 'aria-label': '选项' });
+      const isFrenchOption = item.kind === 'verb' || ['mcq_zh_fr', 'cloze', 'gender_article_drill'].includes(item.question_type);
+      const grid = el('div', { class: item.kind === 'verb' ? 'options verb-mcq-grid' : 'options', role: 'group', 'aria-label': '选项' });
       options.forEach((opt, idx) => {
         const label = typeof opt === 'string' ? opt : (opt.label || opt.text || String(opt));
         const val = typeof opt === 'string' ? opt : (opt.value ?? label);
         const btn = el('button', {
           type: 'button',
-          class: 'option-btn',
+          class: 'option',
           disabled: Boolean(this.feedback) || this.busy,
           onclick: () => this.submitAnswer(val, btn),
         },
-        el('span', { class: 'option-num' }, String(idx + 1)),
-        el('span', { lang: item.kind === 'verb' || item.question_type === 'mcq_zh_fr' ? 'fr' : undefined }, label));
+        el('span', { class: 'option-key', 'aria-hidden': 'true' }, String(idx + 1)),
+        el('span', {
+          class: isFrenchOption ? 'option-text fr' : 'option-text',
+          lang: isFrenchOption ? 'fr' : undefined,
+        }, label));
         if (this.feedback) {
           if (String(val).toLowerCase() === String(this.feedback.expected || '').toLowerCase()) btn.classList.add('correct');
           else if (String(val) === String(this.feedback.user_answer || '')) btn.classList.add('wrong');
@@ -500,7 +504,7 @@ export class SprintView {
         grid.append(btn);
       });
       this.dom.optionButtons = [...grid.querySelectorAll('button')];
-      return el('div', { class: 'answer-area' }, grid);
+      return grid;
     }
 
     const input = el('input', {

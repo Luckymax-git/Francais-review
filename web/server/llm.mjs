@@ -67,10 +67,13 @@ function validateFreeWriteSchema(data) {
 }
 
 export function createLLM({ db, logger, env = process.env, fetchImpl = fetch, timeZone = 'Asia/Shanghai', resolveKey = null }) {
-  const envKey = env.LLM_API_KEY || env.OPENAI_API_KEY || '';
+  const envKey = env.GEMINI_API_KEY || env.LLM_API_KEY || env.OPENAI_API_KEY || '';
   const getKey = typeof resolveKey === 'function' ? resolveKey : () => envKey || null;
-  const baseUrl = (env.LLM_BASE_URL || 'https://api.deepseek.com/v1').replace(/\/+$/, '');
-  const model = env.LLM_MODEL || 'deepseek-chat';
+  const baseUrl = (env.LLM_BASE_URL || env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/+$/, '');
+  const model = env.LLM_MODEL || env.GEMINI_MODEL || 'gemini-4-hydrogen';
+  const isGemini = baseUrl.includes('generativelanguage.googleapis.com') || /^gemini-/i.test(model);
+  const isGemini4 = /^gemini-4/i.test(model);
+  const reasoningEffort = String(env.LLM_REASONING_EFFORT ?? (isGemini4 ? 'low' : (isGemini ? 'none' : ''))).trim();
   const mock = env.LLM_MOCK === '1';
   const hardDisabled = env.LLM_DISABLED === '1';
   const timeoutMs = Number(env.LLM_TIMEOUT_MS || 18000);
@@ -231,6 +234,9 @@ export function createLLM({ db, logger, env = process.env, fetchImpl = fetch, ti
         const timer = setTimeout(() => controller.abort(), timeout);
         const started = Date.now();
         try {
+          const effectiveMaxTokens = isGemini4
+            ? Math.max(maxTokens, maxTokens < 200 ? 512 : 1600)
+            : maxTokens;
           const body = {
             model,
             messages: [
@@ -238,8 +244,9 @@ export function createLLM({ db, logger, env = process.env, fetchImpl = fetch, ti
               { role: 'user', content: user },
             ],
             temperature: 0.2,
-            max_tokens: maxTokens,
+            max_tokens: effectiveMaxTokens,
           };
+          if (reasoningEffort) body.reasoning_effort = reasoningEffort;
           if (expectJson) body.response_format = { type: 'json_object' };
           logger?.info('llm.request', {
             module: 'llm', requestId, sessionId,
@@ -889,7 +896,7 @@ ${candidateText || '（无）'}`,
         user: '请返回 {"ok":true}。',
         requestId,
         sessionId,
-        maxTokens: 20,
+        maxTokens: 40,
         timeout: 8000,
         expectJson: true,
       });
@@ -903,6 +910,7 @@ ${candidateText || '（无）'}`,
     available,
     mode,
     model,
+    baseUrl,
     promptVersion: PROMPT_VERSION,
     enrichPromptVersion: ENRICH_PROMPT_VERSION,
     conjugationPromptVersion: CONJ_PROMPT_VERSION,

@@ -1,0 +1,13 @@
+{
+  "appId": "com.francais.review",
+  "appName": "法语复习",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "CapacitorUpdater": {
+      "autoUpdate": false
+    }
+  }
+}

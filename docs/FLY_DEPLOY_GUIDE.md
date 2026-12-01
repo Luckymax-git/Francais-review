@@ -26,14 +26,17 @@ fly auth login
 
 ---
 
-## 第二步：修改 `fly.toml` 中的全局唯一应用名
+## 第二步：确认 `fly.toml` 中的应用名与区域节点
 
-打开根目录的 [fly.toml](../fly.toml)，把第 3 行的 `app` 改成你的全球唯一名称（全 Fly.io 不能重名，例如 `francais-review-yourname`）：
+打开根目录的 [fly.toml](../fly.toml)，确认已配置为你的专属应用名与香港节点：
 
 ```toml
-app = 'francais-review-yourname'
-primary_region = 'sin' # 新加坡节点（亚洲延迟低；也可改为 'hkg' 或 'nrt'）
+app = 'francais-review-luckymax'
+primary_region = 'sin' # 新加坡节点（亚洲延迟低，且完美支持直连 Google Gemini 4 API；Fly.io 已弃用 hkg）
 ```
+
+> [!NOTE]
+> Fly.io 应用名**只能包含小写字母、数字和短横线 `-`**（不支持大写字母，例如 `francais-review-luckymax`），且必须全平台唯一。
 
 ---
 
@@ -43,18 +46,21 @@ SQLite 数据库必须存放在持久化 Volume 里，否则容器重启会丢�
 
 ```powershell
 # 1. 创建应用（仅注册名称，暂不触发构建）
-fly apps create francais-review-yourname
+fly apps create francais-review-luckymax
 
 # 2. 在新加坡（sin）创建 1 GB 持久化卷，卷名必须与 fly.toml 中的 source 一致：francais_data
-fly volumes create francais_data --region sin --size 1 --app francais-review-yourname
+#    注意：命令会提示 “Every volume is pinned to a specific physical host... Do you still want to use the volumes feature? (y/N)”
+#    直接输入 y 回车确认即可（单人 SQLite 本就只能挂单个卷，跨机冗余依赖下面的 backup-db 冷备）。
+fly volumes create francais_data --region sin --size 1 --app francais-review-luckymax
 
 # 3. 检查卷状态
-fly volumes list --app francais-review-yourname
+fly volumes list --app francais-review-luckymax
 ```
 
 > [!TIP]
 > **为什么是 `1 GB`？**
 > 你的 `app.db` 目前约 3.7 MB，缓存全部词库语音也仅约 6 MB，1 GB 绰绰有余且成本极低。
+> 如果碰到提示询问 `Do you still want to use the volumes feature? (y/N)`，那是 Fly CLI 提醒单个 Volume 绑定单一物理宿主机，属于预期警告，放心输入 `y` 继续即可。
 
 ---
 
@@ -67,10 +73,11 @@ fly volumes list --app francais-review-yourname
 node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
 
 # 2. 写入 Fly Secrets（把 <你的随机口令> 换成上一步输出）
-fly secrets set APP_ACCESS_TOKEN="<你的随机口令>" --app francais-review-yourname
+fly secrets set APP_ACCESS_TOKEN="<你的随机口令>" --app francais-review-luckymax
 
-# 3. （可选）如果你需要在云端保留 AI 自由造句评分，可继续设置 LLM Key 与模型地址：
-# fly secrets set OPENAI_API_KEY="sk-..." OPENAI_BASE_URL="https://api.openai.com/v1" OPENAI_MODEL="gpt-4o-mini" --app francais-review-yourname
+# 3. （可选）如果你需要在云端保留 AI 自由造句评分（默认已接入 Google Gemini 4 Hydrogen: gemini-4-hydrogen），可设置 Gemini API Key：
+# fly secrets set GEMINI_API_KEY="AIza..." --app francais-review-luckymax
+# （完整申请与地区注意事项见 docs/GEMINI_SETUP_GUIDE.md）
 ```
 
 > [!NOTE]
@@ -90,7 +97,7 @@ fly secrets set APP_ACCESS_TOKEN="<你的随机口令>" --app francais-review-yo
 部署成功后，在浏览器或 PowerShell 测试健康检查接口：
 
 ```powershell
-Invoke-RestMethod https://francais-review-yourname.fly.dev/api/health
+Invoke-RestMethod https://francais-review-luckymax.fly.dev/api/health
 ```
 
 看到 `ok: True` 且 `auth_required: True` 即代表后端已成功跑在云端！
@@ -109,9 +116,9 @@ Invoke-RestMethod https://francais-review-yourname.fly.dev/api/health
 
 上传完成后验证数据是否生效：
 
-1. 用电脑浏览器访问 `https://francais-review-yourname.fly.dev`；
+1. 用电脑浏览器访问 `https://francais-review-luckymax.fly.dev`；
 2. 点击页面上的「**配置云端服务器 / 口令**」（或进入右上角「设置 → 云端连接与客户端更新」）；
-3. 地址栏保持留空（同源）或填 `https://francais-review-yourname.fly.dev`，口令填入第四步生成的 `APP_ACCESS_TOKEN`，点击「**测试连接**」→「**保存并连接**」；
+3. 地址栏保持留空（同源）或填 `https://francais-review-luckymax.fly.dev`，口令填入第四步生成的 `APP_ACCESS_TOKEN`，点击「**测试连接**」→「**保存并连接**」；
 4. 核对首页的已学词数、今日微冲刺、动词卡片与 L7–L9 / L98 课程进度是否与本地完全一致，并点击任意法语单词试听读音。
 
 ---
@@ -121,10 +128,10 @@ Invoke-RestMethod https://francais-review-yourname.fly.dev/api/health
 | 场景 | 命令 |
 | :--- | :--- |
 | 查看服务状态与健康检查 | `.\scripts\fly-deploy.ps1 -Action check` |
-| 查看实时运行日志 | `fly logs -a francais-review-yourname` |
+| 查看实时运行日志 | `fly logs -a francais-review-luckymax` |
 | 从云端拉回一份本地冷备 | `.\scripts\fly-deploy.ps1 -Action backup-db`（保存在 `backups/fly-pull/`） |
 | 更新后端代码并重部署 | `.\scripts\fly-deploy.ps1 -Action deploy` |
-| 进入容器查看 `/data` 占用 | `fly ssh console -a francais-review-yourname -C "ls -lh /data /data/audio_cache"` |
+| 进入容器查看 `/data` 占用 | `fly ssh console -a francais-review-luckymax -C "ls -lh /data /data/audio_cache"` |
 
 ### 关于成本与冷启动延迟
 - `fly.toml` 已配置 `auto_stop_machines = 'suspend'` 与 `min_machines_running = 0`：你**不刷题时自动挂起**，不白白消耗计算资源，下次打开网页或手机 App 时约 **1 秒内自动唤醒**。

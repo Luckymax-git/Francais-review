@@ -28,6 +28,9 @@ mobile/www/
 mobile/android/app/build/
 mobile/android/.gradle/
 mobile/android/local.properties
+mobile/android/app/release.keystore
+mobile/android/app/src/main/assets/public/
+mobile/android/capacitor-cordova-android-plugins/
 .zcode/
 .chrome-profile*/
 shots/

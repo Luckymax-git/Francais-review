@@ -250,3 +250,46 @@ test('P4：超时按任务类拆分（interactive/enrich/batch），支持环境
   assert.equal(custom.limits.timeoutProfiles.enrich, 45000);
   assert.equal(custom.limits.timeoutProfiles.batch, 120000);
 });
+
+test('默认切换为 Google Gemini 4 Hydrogen (gemini-4-hydrogen) 并支持 GEMINI_API_KEY 与 reasoning_effort=low 控制', async () => {
+  let capturedUrl = null;
+  let capturedBody = null;
+  const fetchImpl = async (url, options) => {
+    capturedUrl = url;
+    capturedBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              score: 90, pass: true,
+              dimensions: { task: 28, grammar: 27, semantics: 18, naturalness: 17 },
+              used_target: true, out_of_scope: [], errors: [], corrected: '', feedback_zh: '不错。',
+            }),
+          },
+          finish_reason: 'stop',
+        }],
+        usage: { total_tokens: 22 },
+      }),
+      text: async () => '',
+    };
+  };
+  const llm = createLLM({
+    db, logger: logger(), fetchImpl,
+    env: { GEMINI_API_KEY: 'AIza-mock-gemini-key' },
+  });
+  assert.equal(llm.model, 'gemini-4-hydrogen');
+  assert.equal(llm.baseUrl, 'https://generativelanguage.googleapis.com/v1beta/openai');
+  assert.equal(llm.mode(), 'live');
+  await llm.gradeFreeWrite({
+    text: 'Je vais au cinéma demain.',
+    entry: { lemma: 'cinéma', sense_zh: '电影院', pos_label: '名词' },
+    localCheck: okLocal,
+  });
+  assert.equal(capturedUrl, 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+  assert.equal(capturedBody.model, 'gemini-4-hydrogen');
+  assert.equal(capturedBody.reasoning_effort, 'low');
+  assert.ok(capturedBody.max_tokens >= 1600, 'Gemini 4 需保留足够输出 token 防止思考阶段截断 JSON');
+});

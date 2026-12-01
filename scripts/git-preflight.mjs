@@ -27,6 +27,7 @@ const FORBIDDEN_PATH_PATTERNS = [
 ];
 
 const SECRET_TEXT_PATTERNS = [
+  { re: /\bAIza[0-9A-Za-z_-]{35}\b/g, reason: '疑似 Google / Gemini API Key (AIza...)' },
   { re: /\bsk-(?!(?:test|mock|fake|demo|example|placeholder)[_-])[A-Za-z0-9_-]{20,}/g, reason: '疑似 OpenAI/LLM API Key (sk-...)' },
   { re: /\bghp_[A-Za-z0-9]{20,}/g, reason: '疑似 GitHub Classic Token (ghp_...)' },
   { re: /\bgithub_pat_[A-Za-z0-9_]{20,}/g, reason: '疑似 GitHub Fine-Grained PAT' },

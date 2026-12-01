@@ -58,4 +58,12 @@ test('空 Key 与非法 Key 拒绝保存', () => {
   const store = createSecretStore({ db, dataDir: tmpDir, env });
   assert.throws(() => store.setApiKey(''), /empty_api_key/);
   assert.throws(() => store.setApiKey('short'), /invalid_api_key_length/);
-  assert.throws(() => store.setApiKey('sk-valid\nkey-123456'), /invalid_api_key/);});
+  assert.throws(() => store.setApiKey('sk-valid\nkey-123456'), /invalid_api_key/);
+});
+
+test('GEMINI_API_KEY 环境变量也可作为密钥回退源', () => {
+  const geminiStore = createSecretStore({ db, dataDir: tmpDir, env: { APP_SECRET: 's', GEMINI_API_KEY: 'AIza-env-gemini-fallback' } });
+  assert.equal(geminiStore.status().has_key, true);
+  assert.equal(geminiStore.status().source, 'env');
+  assert.equal(geminiStore.getApiKey(), 'AIza-env-gemini-fallback');
+});

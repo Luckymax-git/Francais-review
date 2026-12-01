@@ -82,12 +82,12 @@ export function createSecretStore({ db, dataDir, env = process.env }) {
   function getApiKey() {
     const stored = getStoredKey();
     if (stored) return stored;
-    return env.LLM_API_KEY || env.OPENAI_API_KEY || null;
+    return env.GEMINI_API_KEY || env.LLM_API_KEY || env.OPENAI_API_KEY || null;
   }
 
   function status() {
     const stored = getStoredKey();
-    const envKey = env.LLM_API_KEY || env.OPENAI_API_KEY || null;
+    const envKey = env.GEMINI_API_KEY || env.LLM_API_KEY || env.OPENAI_API_KEY || null;
     const active = stored || envKey;
     const hint = stored ? (readSetting(HINT_SETTING) || maskKey(stored)) : envKey ? maskKey(envKey) : '';
     return {

@@ -1,6 +1,6 @@
 # Fly.io 部署配置（详见 docs/FLY_DEPLOY_GUIDE.md）
 # 首次部署前请将下方 app 修改为你的全局唯一应用名，例如：francais-review-<你的昵称>
-app = 'francais-review-app'
+app = 'francais-review-luckymax'
 primary_region = 'sin'
 
 [build]

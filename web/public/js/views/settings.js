@@ -261,7 +261,7 @@ export class SettingsView {
       type: 'password',
       autocomplete: 'off',
       spellcheck: 'false',
-      placeholder: llm.has_key ? '已配置；输入新 Key 以替换' : '粘贴 API Key（只保存到后端）',
+      placeholder: llm.has_key ? '已配置；输入新 Key 以替换' : '粘贴 Gemini / LLM API Key（只保存到后端）',
       'aria-label': 'API Key',
     });
     const toggle = el('button', { class: 'btn btn-sm', type: 'button', 'aria-label': '显示或隐藏当前输入' }, '显示');

@@ -134,9 +134,10 @@ ALLOW_LAN=1 APP_HOST=0.0.0.0 npm start  # 显式授权局域网监听（/admin �
 | `APP_TIMEZONE` | `Asia/Shanghai` | 日界线时区 |
 | `APP_DEBUG` / `APP_DEBUG_VERBOSE` | 关闭 | 开启调试端点/SSE 日志或完整脱敏调试输出 |
 | `APP_SECRET` | 自动生成 `.master.key` | API Key 加密主密钥来源 |
-| `LLM_API_KEY` / `OPENAI_API_KEY` | 无 | 环境变量回退 Key（优先使用设置页保存值） |
-| `LLM_BASE_URL` | `https://api.deepseek.com/v1` | OpenAI 兼容接口地址 |
-| `LLM_MODEL` | `deepseek-chat` | 使用模型名 |
+| `GEMINI_API_KEY` / `LLM_API_KEY` / `OPENAI_API_KEY` | 无 | 环境变量回退 Key（优先使用设置页保存值） |
+| `LLM_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | OpenAI 兼容接口地址（默认直连 Google Gemini） |
+| `LLM_MODEL` | `gemini-4-hydrogen` | 使用模型名（Gemini 4 Hydrogen） |
+| `LLM_REASONING_EFFORT` | Gemini 4 默认 `low` | 推理深度预算（Gemini 4：`low` / `medium` / `high` / `xhigh`） |
 | `LLM_MOCK` / `LLM_DISABLED` | 关闭 | `1` 时启用模拟响应或全局禁用 LLM |
 | `LLM_TIMEOUT_MS` / `_ENRICH_MS` / `_BATCH_MS` | `18000` / `30000` / `90000` | 分任务类超时上限（毫秒） |
 | `LLM_DAILY_TOKEN_LIMIT` / `LLM_MONTHLY_TOKEN_LIMIT` | `200000` / `2000000` | 日/月 Token 预算（另有 `_INTERACTIVE` / `_ENRICH` / `_ACTIVITY` 独立上限） |

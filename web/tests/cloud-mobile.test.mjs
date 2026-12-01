@@ -262,10 +262,11 @@ test('git-preflight 准确拦截敏感数据库、备份、密钥、大文件与
     fs.writeFileSync(path.join(tmpDir, 'web', 'data', '.master.key'), 'secret');
     fs.writeFileSync(path.join(tmpDir, 'big.bin'), Buffer.alloc(1024 * 600, 1));
     fs.writeFileSync(path.join(tmpDir, 'leak.js'), 'const k = "ghp_1234567890abcdefghij123456";\n');
+    fs.writeFileSync(path.join(tmpDir, 'leak-gemini.js'), `const g = "${'AIza' + 'X'.repeat(35)}";\n`);
     fs.writeFileSync(path.join(tmpDir, 'clean.js'), 'export const ok = 1;\n');
 
     const blocked = auditFileList(
-      ['web/data/app.db', 'web/data/app.db.backup-123', 'web/data/.master.key', 'big.bin', 'leak.js'],
+      ['web/data/app.db', 'web/data/app.db.backup-123', 'web/data/.master.key', 'big.bin', 'leak.js', 'leak-gemini.js'],
       { rootDir: tmpDir, maxBytes: 512 * 1024 },
     );
     assert.equal(blocked.ok, false);
@@ -274,6 +275,7 @@ test('git-preflight 准确拦截敏感数据库、备份、密钥、大文件与
     assert.ok(blocked.issues.some((i) => i.file === 'web/data/.master.key' && i.kind === 'forbidden_path'));
     assert.ok(blocked.issues.some((i) => i.file === 'big.bin' && i.kind === 'oversized'));
     assert.ok(blocked.issues.some((i) => i.file === 'leak.js' && i.kind === 'secret_leak'));
+    assert.ok(blocked.issues.some((i) => i.file === 'leak-gemini.js' && i.kind === 'secret_leak'));
 
     const clean = auditFileList(['clean.js'], { rootDir: tmpDir });
     assert.equal(clean.ok, true);

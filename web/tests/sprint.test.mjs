@@ -225,6 +225,7 @@ test('错题重练硬上限 <= 2 次，且刷新/重建服务可从 SQLite 断�
 test('微冲刺重练/补位练习不输出“同会话变式题”，并透传 accepted 候选且前端无裸露 null append', async () => {
   const sprintJs = fs.readFileSync(path.resolve(__dirname, '..', 'public', 'js', 'views', 'sprint.js'), 'utf8');
   assert.equal(/\bwrap\.append\(/.test(sprintJs), false, 'sprint.js 不得使用 wrap.append 传入可空节点导致 nullnullnull');
+  assert.equal(/options-grid|option-btn|option-num/.test(sprintJs), false, 'sprint.js 选择题必须复用 app.css 中的 .options / .option / .option-key 样式类');
 
   const env = makeEnv('sprint-reason-accepted');
   try {
