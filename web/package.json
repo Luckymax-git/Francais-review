@@ -1,6 +1,6 @@
 {
   "name": "francais-review",
-  "version": "2.10.0",
+  "version": "2.10.1",
   "private": true,
   "description": "法语复习本地 Web 应用（单词间隔重复、动词变位、介词填空活动）",
   "type": "module",
