@@ -1,9 +1,9 @@
 {
   "appId": "com.francais.review",
   "appName": "法语复习",
-  "nativeVersion": "1.0.0",
-  "minNativeVersion": "1.0.0",
+  "nativeVersion": "1.0.1",
+  "minNativeVersion": "1.0.1",
   "githubRepo": "Luckymax-git/Francais-review",
   "defaultServerUrl": "https://francais-review-luckymax.fly.dev",
-  "changelog": "Android v1正式版"
+  "changelog": "修复微冲刺首题选择、云端代理更新与客户端诊断日志"
 }
