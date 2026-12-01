@@ -51,12 +51,11 @@ test('第 98 课补充名词种子 JSON 与 Anki CSV 格式完整、无重复键
   assert.equal(seed.items.find((x) => x.lemma === 'haricot vert')?.h_aspire, true);
   assert.equal(seed.items.find((x) => x.lemma === 'huître')?.h_aspire, false);
 
-  // 验证 Anki CSV 文件（UTF-8 BOM + CRLF + 257 条记录）
+  // 验证 Anki CSV 文件（UTF-8 BOM + 257 条记录；兼容不同系统的 Git 行尾检出）
   const csvPath = path.join(repoRoot, '新经典法语1_第98课_补充名词_Anki导入.csv');
   const raw = fs.readFileSync(csvPath, 'utf8');
   assert.ok(raw.startsWith('\uFEFF'), 'CSV should start with UTF-8 BOM');
-  assert.ok(raw.includes('\r\n'), 'CSV should use CRLF');
-  const lines = raw.slice(1).trim().split('\r\n');
+  const lines = raw.slice(1).trim().split(/\r?\n/);
   assert.equal(lines[0], '课次,课内序号,法语,词性,中文');
   assert.equal(lines.length, 258);
 });
