@@ -10,7 +10,7 @@ import {
   upsertLesson97Vocabulary, lockLesson98ForDrill, CLOTHING_DRILL_LESSON, SUPPLEMENTARY_NOUNS_LESSON,
 } from '../server/db.mjs';
 import { resolveWordEligibility } from '../server/eligibility.mjs';
-import { createDrillService, gradeDrillAnswer } from '../server/drill.mjs';
+import { createDrillService, gradeDrillAnswer, gradeDrillChineseAnswer } from '../server/drill.mjs';
 import { createTtsService } from '../server/tts.mjs';
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -134,6 +134,17 @@ test('四类判分规则精确校验：衣物冠词、颜色阴阳性、花纹�
   const tropGrand = byOrder.get(74);
   assert.equal(gradeDrillAnswer(tropGrand, 'trop grand').correct, true);
   assert.equal(gradeDrillAnswer(tropGrand, 'trop grande').correct, true);
+
+  // 4. 第二阶段听法语默中文（同义词、省去“色”/“的”、误义判错）
+  assert.equal(gradeDrillChineseAnswer(chemise, '衬衫').correct, true);
+  assert.equal(gradeDrillChineseAnswer(chemise, '男式衬衫').correct, true);
+  assert.equal(gradeDrillChineseAnswer(chemise, '连衣裙').correct, false);
+  assert.equal(gradeDrillChineseAnswer(blanc, '白').correct, true);
+  assert.equal(gradeDrillChineseAnswer(blanc, '白色的').correct, true);
+  assert.equal(gradeDrillChineseAnswer(blanc, '黑色').correct, false);
+  assert.equal(gradeDrillChineseAnswer(rayures, '条纹的').correct, true);
+  assert.equal(gradeDrillChineseAnswer(coton, '纯棉').correct, true);
+  assert.equal(gradeDrillChineseAnswer(byOrder.get(81), '划算').correct, true);
 });
 
 test('两阶段速背状态机：一阶段听法语对2次升级，二阶段严格单语且支持全部过关与连对20通关', () => {
@@ -161,15 +172,16 @@ test('两阶段速背状态机：一阶段听法语对2次升级，二阶段严�
       assert.ok(['fr', 'zh'].includes(q.prompt_lang));
       if (q.stage === 1) {
         assert.equal(q.prompt_lang, 'fr', '第 1 阶段必须仅播法语');
+        assert.equal(q.answer_lang, 'fr', '第 1 阶段必须默写法语');
         assert.equal(q.audio_text, item.fr_speech);
+      } else if (q.prompt_lang === 'zh') {
+        sawStage2Zh = true;
+        assert.equal(q.answer_lang, 'fr', '二阶段听中文时必须默写法语');
+        assert.equal(q.audio_text, item.zh_speech);
       } else {
-        if (q.prompt_lang === 'zh') {
-          sawStage2Zh = true;
-          assert.equal(q.audio_text, item.zh_speech);
-        } else {
-          sawStage2Fr = true;
-          assert.equal(q.audio_text, item.fr_speech);
-        }
+        sawStage2Fr = true;
+        assert.equal(q.answer_lang, 'zh', '二阶段听法语时必须默写中文');
+        assert.equal(q.audio_text, item.fr_speech);
       }
 
       // 故意在二阶段制造一次错误以验证连对清零
@@ -178,7 +190,7 @@ test('两阶段速背状态机：一阶段听法语对2次升级，二阶段严�
         triggeredStage2WrongReset = true;
         const wrongRes = drill.submitAnswer(start.session_id, {
           questionId: q.question_id,
-          answer: 'reponse_fausse',
+          answer: q.answer_lang === 'zh' ? '错误意思' : 'reponse_fausse',
         });
         assert.equal(wrongRes.correct, false);
         assert.equal(wrongRes.progress.stage2_streak, 0);
@@ -186,9 +198,12 @@ test('两阶段速背状态机：一阶段听法语对2次升级，二阶段严�
         continue;
       }
 
+      const answer = q.answer_lang === 'zh'
+        ? item.sense_zh
+        : (item.accepted[0] || item.lemma);
       const okRes = drill.submitAnswer(start.session_id, {
         questionId: q.question_id,
-        answer: item.accepted[0] || item.lemma,
+        answer,
       });
       assert.equal(okRes.correct, true);
       if (okRes.done) {
@@ -231,9 +246,12 @@ test('二阶段连对 20 题即可提前触发通关（streak_20）', () => {
       const next = drill.nextQuestion(start.session_id);
       if (next.done) break;
       const item = byId.get(next.question.word_id);
+      const answer = next.question.answer_lang === 'zh'
+        ? item.sense_zh
+        : item.answer_display;
       const res = drill.submitAnswer(start.session_id, {
         questionId: next.question.question_id,
-        answer: item.answer_display,
+        answer,
       });
       assert.equal(res.correct, true);
       if (res.done) {

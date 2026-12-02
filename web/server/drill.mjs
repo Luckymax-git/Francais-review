@@ -1,8 +1,8 @@
 /**
  * 第 97 课衣物、颜色、花纹材质与尺寸感觉 — 无记忆曲线两阶段速背听写引擎。
  * 流程：阶段 0（展示 10–15 词 + 后台预生中法音频）
- *    → 阶段 1（听法语写法语，单次对 2 次即逐词升级）
- *    → 阶段 2（随机仅播中文或仅播法语默写，连对满 20 题或全批均在阶段 2 过关即结束）。
+ *    → 阶段 1（听法语默写法语，单次对 2 次即逐词升级）
+ *    → 阶段 2（随机仅播中文默法语 或 仅播法语默中文，连对满 20 题或全批均在阶段 2 过关即结束）。
  */
 import crypto from 'node:crypto';
 import { comparisonKey, nfc, stripAccents, truncate } from './text.mjs';
@@ -55,16 +55,170 @@ function buildNounAcceptedList(item) {
   return [...merged];
 }
 
+const ZH_SYNONYMS = {
+  1: ['男士衬衫', '男式衬衫', '男衬衫', '衬衫', '衬衣'],
+  2: ['女式衬衫', '女士衬衫', '女衬衫'],
+  3: ['t恤', 't恤衫', '短袖', '体恤'],
+  4: ['毛衣', '套衫', '针织衫'],
+  5: ['外套', '上衣', '西装外套', '短外套'],
+  6: ['大衣', '风衣', '长外套'],
+  7: ['夹克', '夹克衫', '短外套'],
+  8: ['裤子', '长裤'],
+  9: ['牛仔裤'],
+  10: ['短裤'],
+  11: ['半身裙', '半裙', '裙子', '短裙'],
+  12: ['连衣裙', '长裙', '裙子'],
+  13: ['西装', '西服', '男式西装'],
+  14: ['女式套装', '女士套装', '女套装', '套装'],
+  15: ['鞋', '鞋子'],
+  16: ['运动鞋', '球鞋', '板鞋', '休闲鞋'],
+  17: ['靴子', '长靴', '靴'],
+  18: ['凉鞋'],
+  19: ['袜子', '短袜', '短统袜', '袜'],
+  20: ['帽子', '帽', '礼帽'],
+  21: ['毛线帽', '针织帽', '冷帽'],
+  22: ['鸭舌帽', '棒球帽', '遮阳帽'],
+  23: ['围巾', '围脖'],
+  24: ['手套'],
+  25: ['腰带', '皮带', '裤带'],
+  26: ['包', '包包', '书包', '手提包', '背包', '袋子'],
+  27: ['眼镜'],
+  28: ['白色', '白'],
+  29: ['黑色', '黑'],
+  30: ['蓝色', '蓝'],
+  31: ['绿色', '绿'],
+  32: ['灰色', '灰'],
+  33: ['棕色', '褐色', '咖啡色', '棕'],
+  34: ['紫色', '紫'],
+  35: ['金色', '金黄色'],
+  36: ['银色', '银白色'],
+  37: ['红色', '红'],
+  38: ['黄色', '黄'],
+  39: ['粉色', '粉红', '粉红色', '玫瑰色', '粉'],
+  40: ['淡紫色', '淡紫', '浅紫色', '浅紫'],
+  41: ['米色', '米黄', '米黄色', '米白', '米白色'],
+  42: ['栗色', '头发栗色', '头发的栗色', '浅棕色', '茶色'],
+  43: ['栗色', '棕色', '褐色', '茶色'],
+  44: ['橙色', '橘色', '橘黄色', '橙黄色', '橙'],
+  45: ['柠檬黄', '柠檬黄色'],
+  46: ['肉色', '肤色', '裸色'],
+  47: ['奶油色', '奶白色', '米白色', '乳白色'],
+  48: ['橄榄绿', '橄榄绿色', '橄榄色'],
+  49: ['金', '金色', '黄金色'],
+  50: ['银', '银色', '银白色'],
+  51: ['卡其色', '卡其', '土黄色', '土黄', '军绿色'],
+  52: ['橙红色', '橙红', '橘红', '橘红色'],
+  53: ['酒红', '酒红色', '暗红色', '勃艮第红'],
+  54: ['浅蓝色', '浅蓝', '淡蓝色', '淡蓝'],
+  55: ['深蓝色', '深蓝', '暗蓝色'],
+  56: ['天蓝色', '天蓝', '天空蓝'],
+  57: ['藏青色', '藏青', '海军蓝', '藏蓝色', '藏蓝'],
+  58: ['深绿色', '深绿', '墨绿色', '墨绿'],
+  59: ['苹果绿', '苹果绿色', '嫩绿色'],
+  60: ['橄榄绿', '橄榄绿色', '橄榄色'],
+  61: ['鲜红', '鲜红色', '亮红', '亮红色', '大红', '大红色'],
+  62: ['蛋黄', '蛋黄色', '鹅黄', '鹅黄色'],
+  63: ['纯色', '无花纹', '素色', '单色', '纯色无花纹'],
+  64: ['条纹', '条纹花纹', '竖条纹', '横条纹'],
+  65: ['波点', '圆点', '斑点', '点状'],
+  66: ['格子', '格纹', '方格'],
+  67: ['花朵', '花朵花纹', '碎花', '花', '印花'],
+  68: ['菱形', '菱形花纹', '菱格', '菱格纹'],
+  69: ['豹纹', '豹纹印花'],
+  70: ['棉', '棉质', '纯棉', '棉花'],
+  71: ['羊毛', '羊毛材质', '毛线', '毛料'],
+  72: ['皮', '皮质', '皮革', '真皮'],
+  73: ['丝', '丝质', '蚕丝', '真丝', '丝绸'],
+  74: ['太大', '过大'],
+  75: ['太小', '过小'],
+  76: ['太紧', '过紧', '很紧'],
+  77: ['太宽松', '太宽', '太宽大', '太肥', '过宽'],
+  78: ['太长', '过长'],
+  79: ['太短', '过短'],
+  80: ['太贵', '过贵'],
+  81: ['便宜', '实惠', '划算', '不贵', '价廉'],
+};
+
+function normalizeChineseAnswer(raw) {
+  const s = nfc(String(raw ?? ''))
+    .replace(/（[^）]*）/g, '')
+    .replace(/\([^)]*\)/g, '');
+  return s
+    .toLowerCase()
+    .replace(/[\s，,、。；;！!？?（）()【】[\]·'‘’"“”/\-]/g, '')
+    .replace(/的+$/g, '')
+    .trim();
+}
+
+function buildChineseAcceptedSet(item) {
+  const rawParts = [];
+  const cleanGloss = (s) => String(s || '').replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '').trim();
+  for (const src of [cleanGloss(item.sense_zh), cleanGloss(item.zh_speech)]) {
+    if (!src) continue;
+    rawParts.push(src);
+    for (const seg of src.split(/[，,、；;/]+/)) {
+      if (seg.trim()) rawParts.push(seg.trim());
+    }
+  }
+  const extra = ZH_SYNONYMS[Number(item.order)] || [];
+  for (const s of extra) rawParts.push(s);
+
+  const accepted = new Set();
+  for (const cand of rawParts) {
+    const key = normalizeChineseAnswer(cand);
+    if (!key) continue;
+    accepted.add(key);
+    if (item.category === '颜色' && key.length >= 2) {
+      if (key.endsWith('色')) accepted.add(key.slice(0, -1));
+      else accepted.add(`${key}色`);
+    }
+  }
+  return accepted;
+}
+
+export function gradeDrillChineseAnswer(item, rawInput) {
+  const raw = truncate(nfc(String(rawInput ?? '')).trim(), 300);
+  const rawKey = normalizeChineseAnswer(raw);
+  const baseResult = {
+    expected: item.sense_zh,
+    expected_fr: item.answer_display,
+    sense_zh: item.sense_zh,
+    fr_speech: item.fr_speech || item.answer_display,
+    zh_speech: item.zh_speech || item.sense_zh,
+    note: item.note || '',
+    rule_hint: '听法语读音 · 默写中文意思',
+    answer_lang: 'zh',
+    in_l9: Boolean(item.in_l9),
+  };
+
+  if (!rawKey) {
+    return { ...baseResult, correct: false, reason: 'empty', message: '请输入中文意思。' };
+  }
+
+  const accepted = buildChineseAcceptedSet(item);
+  if (accepted.has(rawKey)) {
+    return { ...baseResult, correct: true, reason: null, message: '' };
+  }
+  return {
+    ...baseResult,
+    correct: false,
+    reason: 'mismatch',
+    message: `正确中文意思是：${item.sense_zh}（${item.answer_display}）。`,
+  };
+}
+
 export function gradeDrillAnswer(item, rawInput) {
   const raw = truncate(nfc(String(rawInput ?? '')).trim(), 300);
   const rawKey = comparisonKey(raw);
   const baseResult = {
     expected: item.answer_display,
+    expected_fr: item.answer_display,
     sense_zh: item.sense_zh,
     fr_speech: item.fr_speech || item.answer_display,
     zh_speech: item.zh_speech || item.sense_zh,
     note: item.note || '',
     rule_hint: ruleHintOf(item),
+    answer_lang: 'fr',
     in_l9: Boolean(item.in_l9),
   };
 
@@ -443,6 +597,7 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
       else if (w.last_stage2_lang === 'zh') zhProb = 0.35;
       promptLang = rng() < zhProb ? 'zh' : 'fr';
     }
+    const answerLang = (w.stage === 2 && promptLang === 'fr') ? 'zh' : 'fr';
 
     const questionId = `dq_${crypto.randomUUID()}`;
     const payload = {
@@ -454,16 +609,24 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
       stage1_correct: w.stage1_correct,
       stage2_cleared: w.stage2_cleared,
       prompt_lang: promptLang,
+      answer_lang: answerLang,
       audio_text: promptLang === 'fr' ? w.item.fr_speech : w.item.zh_speech,
       voice_lang: promptLang,
       h_aspire: Boolean(w.item.h_aspire),
-      rule_hint: w.item.rule_hint,
+      rule_hint: answerLang === 'zh' ? '听法语读音 · 默写中文意思' : w.item.rule_hint,
       grading_rule: w.item.grading_rule,
       in_l9: Boolean(w.item.in_l9),
     };
 
     session.last_word_id = w.word_id;
-    session.current_question = { question_id: questionId, word_id: w.word_id, stage: w.stage, prompt_lang: promptLang, payload };
+    session.current_question = {
+      question_id: questionId,
+      word_id: w.word_id,
+      stage: w.stage,
+      prompt_lang: promptLang,
+      answer_lang: answerLang,
+      payload,
+    };
 
     return {
       done: false,
@@ -503,7 +666,9 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
     const w = session.words.find((item) => item.word_id === q.word_id);
     if (!w) throw Object.assign(new Error('drill_word_not_found'), { status: 404 });
 
-    const grade = gradeDrillAnswer(w.item, answer);
+    const grade = q.answer_lang === 'zh'
+      ? gradeDrillChineseAnswer(w.item, answer)
+      : gradeDrillAnswer(w.item, answer);
     session.total_attempts += 1;
     w.attempts += 1;
 

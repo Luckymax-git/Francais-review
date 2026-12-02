@@ -413,11 +413,11 @@ export class DrillView {
         ),
         el('div', { class: 'drill-step-chip' },
           el('strong', {}, '1. 第 1 阶段 · 听法语对 2 次'),
-          el('p', { class: 'muted tiny' }, '随机仅播法语读音默写；每个词累计对满 2 次即自动升级。'),
+          el('p', { class: 'muted tiny' }, '仅播法语读音默写法语；每个词累计对满 2 次即自动升级。'),
         ),
         el('div', { class: 'drill-step-chip' },
-          el('strong', {}, '2. 第 2 阶段 · 中法单播混测'),
-          el('p', { class: 'muted tiny' }, '随机仅播中文或仅播法语；连续 20 题不错或全批过关即通关。'),
+          el('strong', {}, '2. 第 2 阶段 · 听中默法 / 听法默中'),
+          el('p', { class: 'muted tiny' }, '随机仅播中文默法语，或仅播法语默中文；连对 20 题或全批过关即通关。'),
         ),
       ),
     );
@@ -585,7 +585,7 @@ export class DrillView {
     );
 
     const bottomBar = el('div', { class: 'card card-tight row-between', style: 'gap:12px;flex-wrap:wrap;align-items:center' },
-      el('span', { class: 'muted tiny' }, '提示：第一阶段听法语默写对 2 次即升级；第二阶段随机仅播中文或法语，连对 20 题或全批无错通关即结束。'),
+      el('span', { class: 'muted tiny' }, '提示：第一阶段听法语默法语对 2 次即升级；第二阶段随机听中文默法语或听法语默中文，连对 20 题或全批过关即结束。'),
       el('button', {
         class: 'btn btn-primary btn-lg',
         type: 'button',
@@ -612,10 +612,11 @@ export class DrillView {
     if (!q) return this.renderDashboard();
 
     const isZhPrompt = q.voice_lang === 'zh';
+    const answerZh = q.answer_lang === 'zh';
     const stageBadge = q.stage === 1
-      ? el('span', { class: 'badge' }, `第 1 阶段 · 听法语写拼写（本词已对 ${q.stage1_correct}/2）`)
+      ? el('span', { class: 'badge' }, `第 1 阶段 · 听法语默法语（本词已对 ${q.stage1_correct}/2）`)
       : el('span', { class: `badge ${isZhPrompt ? 'badge-l3' : 'badge-ok'}` },
-        isZhPrompt ? '第 2 阶段 · 仅播中文默写' : '第 2 阶段 · 仅播法语默写');
+        answerZh ? '第 2 阶段 · 听法语默中文' : '第 2 阶段 · 听中文默法语');
 
     const streakPct = Math.min(100, Math.round((progress.stage2_streak / Math.max(1, progress.target_streak)) * 100));
     const clearedPct = progress.total_words > 0
@@ -680,6 +681,10 @@ export class DrillView {
       ),
     );
 
+    const playBtnLabel = isZhPrompt
+      ? '播放中文语音 · 请默写法语（按 R 重播）'
+      : (answerZh ? '播放法语读音 · 请默写中文意思（按 R 重播）' : '播放法语读音 · 请默写法语（按 R 重播）');
+
     const playBtn = el('button', {
       id: 'drill-play-btn',
       type: 'button',
@@ -687,16 +692,20 @@ export class DrillView {
       onclick: () => this.playCurrentPrompt(),
     },
     el('span', { html: icon('volume', 22), 'aria-hidden': 'true' }),
-    el('span', {}, isZhPrompt ? '播放中文释义语音（按 R 重播）' : '播放法语读音（按 R 重播）'));
+    el('span', {}, playBtnLabel));
+
+    const inputAttrs = answerZh
+      ? { lang: 'zh-CN' }
+      : FRENCH_ATTRS;
 
     const input = el('input', {
       id: 'drill-input',
       type: 'text',
       class: 'text-input drill-answer-input',
-      placeholder: '请在此默写法语答案…',
+      placeholder: answerZh ? '请在此默写中文意思…' : '请在此默写法语拼写…',
       disabled: Boolean(fb),
       value: fb ? (fb.user_answer || '') : '',
-      ...FRENCH_ATTRS,
+      ...inputAttrs,
     });
 
     const submitBtn = el('button', {
@@ -713,7 +722,7 @@ export class DrillView {
       },
     }, input, submitBtn);
 
-    const kbd = attachSoftKeyboard(input, { label: '法语重音键盘' });
+    const kbd = answerZh ? null : attachSoftKeyboard(input, { label: '法语重音键盘' });
 
     let feedbackNode = null;
     if (fb) {
@@ -724,18 +733,33 @@ export class DrillView {
         onclick: (e) => this.advanceNext(e.currentTarget),
       }, fb.done ? '🎉 已通关！查看结算 (Enter)' : '下一题 (Enter) →');
 
+      const wrongCompareNode = !fb.correct
+        ? (fb.answer_lang === 'zh'
+          ? el('div', { class: 'diff-box' },
+            el('div', { class: 'diff-row' },
+              el('span', { class: 'diff-label' }, '你的输入'),
+              el('span', { class: 'diff-del' }, fb.user_answer || '（未填）'),
+            ),
+            el('div', { class: 'diff-row' },
+              el('span', { class: 'diff-label' }, '正确意思'),
+              el('span', { class: 'diff-ins' }, fb.sense_zh),
+            ),
+          )
+          : renderDiffView({ actual: fb.user_answer, expected: fb.expected }))
+        : null;
+
       feedbackNode = el('div', { class: `alert-box ${fb.correct ? 'ok' : 'err'}`, style: 'margin-top:16px' },
         el('div', { class: 'row-between', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
-          el('strong', { style: 'font-size:17px' }, fb.correct ? '✓ 拼写正确' : '✗ 拼写有误'),
+          el('strong', { style: 'font-size:17px' }, fb.correct ? '✓ 回答正确' : '✗ 回答有误'),
           fb.upgraded ? el('span', { class: 'badge badge-ok' }, '✨ 已对 2 次，升级至第 2 阶段！') : null,
         ),
         fb.message ? el('p', { style: 'margin-top:6px' }, fb.message) : null,
         el('div', { class: 'drill-feedback-answer', style: 'margin-top:10px' },
-          el('span', { class: 'drill-word-fr', lang: 'fr' }, fb.expected),
+          el('span', { class: 'drill-word-fr', lang: 'fr' }, fb.expected_fr || fb.expected),
           el('span', { class: 'muted', style: 'margin-left:10px' }, fb.sense_zh),
           fb.note ? el('span', { class: 'tiny muted', style: 'margin-left:8px' }, `(${fb.note})`) : null,
         ),
-        !fb.correct ? renderDiffView({ actual: fb.user_answer, expected: fb.expected }) : null,
+        wrongCompareNode,
         nextBtn,
       );
     }
@@ -747,7 +771,7 @@ export class DrillView {
       ),
       el('div', { class: 'drill-audio-hero' }, playBtn),
       form,
-      !fb ? el('div', { class: 'drill-kbd-wrap' },
+      !fb && kbd ? el('div', { class: 'drill-kbd-wrap' },
         el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, kbd.toggle, kbd.shortcutToggle),
         kbd.shortcutHint,
         kbd.panel,
