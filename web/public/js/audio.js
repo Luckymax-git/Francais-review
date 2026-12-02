@@ -15,7 +15,7 @@ export const RATE_OPTIONS = [
 ];
 
 const RATE_STORAGE_KEY = 'fr_tts_rate';
-const MAX_AUDIO_BLOB_CACHE = 60;
+const MAX_AUDIO_BLOB_CACHE = 120;
 const RETRYABLE_TTS_STATUSES = new Set([500, 502, 503, 504]);
 const audioBlobCache = new Map();
 let activeAudio = null;
@@ -92,6 +92,9 @@ export function audioUrlFor({ text, voice = 'denise', rate = 1, hAspire = false,
 
 export function stopActiveAudio() {
   playSeq += 1;
+  if (typeof window !== 'undefined' && window.speechSynthesis) {
+    try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+  }
   if (activeAudio) {
     try {
       activeAudio.pause();
@@ -206,40 +209,38 @@ export async function playFrench({ text, hAspire = false, voice = 'denise', rate
 
   onState?.('loading');
 
-  if (useFetchBlob && typeof fetch === 'function') {
-    const cachedBlob = getCachedAudioBlob(rawUrl);
-    if (cachedBlob) {
-      activeObjectUrl = URL.createObjectURL(cachedBlob);
+  const cachedBlob = getCachedAudioBlob(rawUrl);
+  if (cachedBlob) {
+    activeObjectUrl = URL.createObjectURL(cachedBlob);
+    srcUrl = activeObjectUrl;
+  } else if (useFetchBlob && typeof fetch === 'function') {
+    try {
+      const blob = await fetchAudioBlobWithRetry(srcUrl, {
+        headers: getAuthHeaders(),
+        shouldAbort: () => seqToken !== playSeq,
+      });
+      if (seqToken !== playSeq) return;
+      setCachedAudioBlob(rawUrl, blob);
+      activeObjectUrl = URL.createObjectURL(blob);
       srcUrl = activeObjectUrl;
-    } else {
-      try {
-        const blob = await fetchAudioBlobWithRetry(srcUrl, {
-          headers: getAuthHeaders(),
-          shouldAbort: () => seqToken !== playSeq,
+    } catch (err) {
+      if (seqToken === playSeq && !err?.aborted) {
+        onState?.('error');
+        captureClientError('audio', err?.message || '语音加载失败', {
+          stage: 'fetch_blob',
+          status: err?.status ?? 0,
+          error_name: err?.name || 'Error',
+          error_message: err?.message || '',
+          attempts: err?.attempts ?? 1,
+          voice,
+          tier: tierForRate(rate),
+          scope: scope || 'auto',
+          text_len: String(text || '').length,
+          online: typeof navigator !== 'undefined' ? navigator.onLine : null,
         });
-        if (seqToken !== playSeq) return;
-        setCachedAudioBlob(rawUrl, blob);
-        activeObjectUrl = URL.createObjectURL(blob);
-        srcUrl = activeObjectUrl;
-      } catch (err) {
-        if (seqToken === playSeq && !err?.aborted) {
-          onState?.('error');
-          captureClientError('audio', err?.message || '语音加载失败', {
-            stage: 'fetch_blob',
-            status: err?.status ?? 0,
-            error_name: err?.name || 'Error',
-            error_message: err?.message || '',
-            attempts: err?.attempts ?? 1,
-            voice,
-            tier: tierForRate(rate),
-            scope: scope || 'auto',
-            text_len: String(text || '').length,
-            online: typeof navigator !== 'undefined' ? navigator.onLine : null,
-          });
-          toast('语音加载失败，请检查云端连接或访问口令', { type: 'err', timeout: 2500 });
-        }
-        return;
+        toast('语音加载失败，请检查云端连接或访问口令', { type: 'err', timeout: 2500 });
       }
+      return;
     }
   }
 
@@ -428,4 +429,109 @@ export function renderAudioBar({
   }
 
   return bar;
+}
+
+export async function preloadAudioBlob({
+  text,
+  voice = 'denise',
+  rate = 1,
+  hAspire = false,
+  scope = 'word',
+} = {}) {
+  if (!text || typeof fetch !== 'function') return { ok: false, cached: false, error: 'unavailable' };
+  const safeScope = scope === 'sentence' ? 'word' : (scope || 'word');
+  const rawUrl = audioUrlFor({ text, voice, rate, hAspire, scope: safeScope });
+  if (getCachedAudioBlob(rawUrl)) return { ok: true, cached: true };
+  try {
+    const blob = await fetchAudioBlobWithRetry(resolveApiUrl(rawUrl), {
+      headers: getAuthHeaders(),
+      maxAttempts: 2,
+      retryDelaysMs: [500],
+    });
+    setCachedAudioBlob(rawUrl, blob);
+    return { ok: true, cached: false };
+  } catch (error) {
+    return { ok: false, cached: false, error: error?.message || 'preload_failed' };
+  }
+}
+
+export async function playBilingualAudio({
+  text,
+  lang = 'fr',
+  voice = null,
+  rate = 1,
+  hAspire = false,
+  scope = 'word',
+  onState = null,
+} = {}) {
+  if (!text) return;
+  const isZh = String(lang || 'fr').toLowerCase() === 'zh';
+  const resolvedVoice = voice || (isZh ? 'zh_xiaoxiao' : 'denise');
+  if (!isZh) {
+    return playFrench({ text, hAspire, voice: resolvedVoice, rate, scope, onState });
+  }
+  stopActiveAudio();
+  const seqToken = playSeq;
+  const rawUrl = audioUrlFor({ text, voice: resolvedVoice, rate: 1, hAspire: false, scope: 'word' });
+  onState?.('loading');
+  let blob = getCachedAudioBlob(rawUrl);
+  if (!blob && typeof fetch === 'function') {
+    try {
+      blob = await fetchAudioBlobWithRetry(resolveApiUrl(rawUrl), {
+        headers: getAuthHeaders(),
+        maxAttempts: 2,
+        retryDelaysMs: [500],
+        shouldAbort: () => seqToken !== playSeq,
+      });
+      if (seqToken !== playSeq) return;
+      setCachedAudioBlob(rawUrl, blob);
+    } catch {
+      blob = null;
+    }
+  }
+  if (seqToken !== playSeq) return;
+  if (blob && typeof Audio !== 'undefined') {
+    activeObjectUrl = URL.createObjectURL(blob);
+    const audio = new Audio(activeObjectUrl);
+    audio.playbackRate = playbackRateFor(rate);
+    activeAudio = audio;
+    audio.addEventListener('playing', () => { if (activeAudio === audio) onState?.('playing'); });
+    audio.addEventListener('ended', () => {
+      if (activeAudio === audio) {
+        stopActiveAudio();
+        onState?.('idle');
+      }
+    });
+    audio.addEventListener('error', () => {
+      if (activeAudio === audio) {
+        stopActiveAudio();
+        onState?.('error');
+      }
+    });
+    try {
+      await audio.play();
+      return;
+    } catch (error) {
+      if (activeAudio === audio) {
+        stopActiveAudio();
+        onState?.('idle');
+      }
+      if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') return;
+    }
+  }
+  // 中文系统语音兜底（仅当服务端 Edge TTS 离线不可用时）
+  if (typeof window !== 'undefined' && window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined') {
+    try {
+      const utter = new SpeechSynthesisUtterance(String(text));
+      utter.lang = 'zh-CN';
+      utter.rate = Math.max(0.7, Math.min(1.3, Number(rate) || 1));
+      utter.onstart = () => onState?.('playing');
+      utter.onend = () => onState?.('idle');
+      utter.onerror = () => onState?.('error');
+      window.speechSynthesis.speak(utter);
+      return;
+    } catch { /* fall through */ }
+  }
+  onState?.('error');
+  toast('中文语音加载失败', { type: 'err', timeout: 2200 });
 }

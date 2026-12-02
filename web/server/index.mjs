@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createContent, hydrateContentFromDb } from './content.mjs';
-import { openDatabase, initializeContent, upsertSupplementaryNouns, applyCuratedSeed, initializeXV1, ensureWordOrder, repairStageZero, recomputeUserProgress, getSettings } from './db.mjs';
+import { openDatabase, initializeContent, upsertSupplementaryNouns, upsertLesson97Vocabulary, lockLesson98ForDrill, applyCuratedSeed, initializeXV1, ensureWordOrder, repairStageZero, recomputeUserProgress, getSettings } from './db.mjs';
 import { createLogger } from './logger.mjs';
 import { createLLM } from './llm.mjs';
 import { createServices } from './services.mjs';
@@ -16,6 +16,7 @@ import { createAdminService } from './admin.mjs';
 import { createRouter } from './api.mjs';
 import { verifyRuntime } from './runtime-check.mjs';
 import { createTtsService } from './tts.mjs';
+import { createDrillService } from './drill.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(__dirname, '..');
@@ -59,6 +60,8 @@ if (process.env.APP_DISABLE_CURATED_SEED !== '1' && fs.existsSync(curatedSeedPat
     applyCuratedSeed(db, curatedSeed);
   } catch { /* ignore invalid optional curated_seed */ }
 }
+upsertLesson97Vocabulary(db, content.lesson97Seed);
+lockLesson98ForDrill(db);
 ensureWordOrder(db);
 hydrateContentFromDb(content, db);
 const initResult = initializeXV1(db, content);
@@ -84,6 +87,7 @@ const llm = createLLM({
 });
 const tts = createTtsService({ dataDir: config.dataDir, webRoot: WEB_ROOT, logger, env: process.env });
 const services = createServices({ content, db, logger, llm, secrets, tts, timeZone: config.timeZone });
+const drill = createDrillService({ db, content, logger });
 const admin = createAdminService({ db, content, services, logger, llm, timeZone: config.timeZone });
 admin.resumeAutoEnrichment?.();
 setImmediate(() => {
@@ -91,7 +95,7 @@ setImmediate(() => {
     logger.warn('admin.verb.backfill.fail', { module: 'admin', data: { error: String(error.message || error) } });
   });
 });
-const router = createRouter({ services, admin, content, db, logger, llm, tts, config });
+const router = createRouter({ services, admin, content, db, logger, llm, tts, drill, config });
 
 const server = http.createServer((req, res) => {
   router.handler(req, res).catch((error) => {

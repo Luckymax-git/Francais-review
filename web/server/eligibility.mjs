@@ -13,6 +13,7 @@
  *   reason: 为什么（locked_lesson / not_due / stage_zero / ...），便于调试与测试断言。
  */
 
+export const CLOTHING_DRILL_LESSON = 97;
 export const SUPPLEMENTARY_NOUNS_LESSON = 98;
 export const SUPPLEMENTARY_VERBS_LESSON = 99;
 

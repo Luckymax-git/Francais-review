@@ -2030,4 +2030,123 @@ table.simple th { color: var(--faint); font-size: 11.5px; font-weight: 700; text
   gap: 10px;
 }
 
+/* 第 97 课衣物颜色无记忆曲线速背模式 */
+.drill-lock-banner {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line-strong));
+}
+.drill-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+.drill-step-chip {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.drill-step-chip p {
+  margin-top: 4px;
+}
+.drill-word-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+.drill-word-card {
+  display: grid;
+  gap: 4px;
+}
+.drill-word-fr {
+  font-family: var(--fr);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-top: 2px;
+}
+.drill-word-zh {
+  font-size: 14px;
+  color: var(--ink-2);
+  margin-top: 2px;
+}
+.drill-mini-play {
+  min-height: 30px;
+  padding: 4px 9px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.drill-dual-bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+.drill-fill-ok {
+  background: var(--ok, #1a7f45);
+}
+.drill-audio-hero {
+  display: flex;
+  justify-content: center;
+  margin: 18px 0;
+}
+.drill-hero-audio-btn {
+  min-height: 54px;
+  padding: 12px 24px;
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.drill-hero-audio-btn.playing {
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.drill-answer-form {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+.drill-answer-input {
+  flex: 1 1 240px;
+  min-height: 48px;
+  font-family: var(--fr);
+  font-size: 20px;
+}
+.drill-kbd-wrap {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+.drill-feedback-answer {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.drill-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+.drill-catalog-row {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.drill-catalog-row.cleared {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--line));
+}
+.drill-fr-word {
+  font-family: var(--fr);
+  font-weight: 600;
+  color: var(--ink);
+}
+.drill-summary-toggle {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+
 
