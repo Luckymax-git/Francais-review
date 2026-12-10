@@ -76,7 +76,11 @@ Windows 用户也可直接双击 [start.bat](file:///d:/luckymax/Française/web/
 - 学习端：<http://127.0.0.1:8123>
 - 管理后台：<http://127.0.0.1:8123/admin>（首次进入需设置管理员密码）
 
-> 默认仅监听本机回环 `127.0.0.1`（`runtime-check.mjs` 守卫非回环地址；若明确需要局域网访问，须显式设置 `ALLOW_LAN=1`，但 `/admin` 仍强制仅限本机访问）。
+> 默认仅监听本机回环 `127.0.0.1`（`runtime-check.mjs` 守卫非回环地址；若明确需要局域网/Docker 容器内跨设备用浏览器访问，须显式设置 `ALLOW_LAN=1` 并建议配置 `APP_ACCESS_TOKEN` 口令，但 `/admin` 仍强制仅限本机访问）。
+>
+> 如需打包通用 Docker 镜像自建运行，可直接使用根目录 `Dockerfile` 与 `scripts/docker-entrypoint.sh` 挂载持久化卷 `/data`。
+>
+> （历史 Android APK 与 Fly.io 部署代码已归档至 `archive/mobile-apk` 分支，`main` 分支仅维护轻量 Web 与桌面/局域网体验。）
 
 ---
 

@@ -15,7 +15,7 @@ COPY web/server /app/web/server
 COPY web/public /app/web/public
 COPY web/scripts /app/web/scripts
 
-# 只读课程种子放在 /app/web/data-seed，防止被 Fly Volume /data 挂载遮蔽
+# 只读课程种子放在 /app/web/data-seed，防止被持久化卷 /data 挂载遮蔽
 RUN mkdir -p /app/web/data-seed /data
 COPY web/data/*.json /app/web/data-seed/
 

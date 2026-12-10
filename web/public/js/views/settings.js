@@ -1,10 +1,7 @@
 /** 设置：每日上限、课程解锁、LLM/隐私、数据导入导出、开发者选项。 */
 import { api, getAuthHeaders, getConnectionConfig, post, resolveApiUrl } from '../api.js';
-import { el, icon, pageHead, toast, confirmDialog, createDropdown } from '../ui.js';
+import { el, icon, pageHead, toast, confirmDialog, createDropdown, openTokenModal } from '../ui.js';
 import { renderAudioBar, stopActiveAudio, clearPrimaryAudio } from '../audio.js';
-import {
-  applyWebHotUpdate, checkForAppUpdate, isNativeApp, loadMobileConfig, openConnectionModal,
-} from '../mobile-bridge.js';
 import {
   clearClientErrorLogs, copyTextReliable, formatDiagnosticReport, getClientErrorLogs,
 } from '../error-log.js';
@@ -580,87 +577,32 @@ export class SettingsView {
         ),
       ),
 
-      this.cloudMobileSection(),
+      this.accessTokenSection(),
       this.errorDiagnosticsSection(),
     );
 
     this.container.replaceChildren(body);
   }
 
-  cloudMobileSection() {
+  accessTokenSection() {
     const conn = getConnectionConfig();
-    const versionDesc = el('p', { class: 'section-desc' },
-      `当前连接：${conn.baseUrl || '本机同源'} · 口令：${conn.token ? '已配置' : '未设置'}`);
-    const updateStatus = el('div', { class: 'small muted', style: 'margin-top:8px' }, '');
-    const actionWrap = el('div', { class: 'row', style: 'gap:8px;margin-top:10px;flex-wrap:wrap' });
-
-    loadMobileConfig().then((cfg) => {
-      if (!versionDesc.isConnected) return;
-      versionDesc.textContent = `当前连接：${conn.baseUrl || '本机同源'} · 口令：${conn.token ? '已配置' : '未设置'} · 前端 v${cfg.webVersion}${isNativeApp() ? ` · 原生壳 v${cfg.nativeVersion}` : ''}`;
-    }).catch(() => {});
-
-    const checkBtn = el('button', {
-      class: 'btn btn-sm',
-      type: 'button',
-      onclick: async () => {
-        updateStatus.textContent = '正在通过云端检查 GitHub Releases 更新…';
-        actionWrap.replaceChildren();
-        const res = await checkForAppUpdate({ silent: false });
-        if (res.kind === 'up_to_date') {
-          updateStatus.textContent = `✓ 已是最新版本 (v${res.manifest.webVersion})`;
-        } else if (res.kind === 'web') {
-          const kb = ((res.manifest.sizeBytes || 0) / 1024).toFixed(1);
-          updateStatus.textContent = `发现前端热更新 v${res.manifest.webVersion}（${kb} KB）${res.manifest.changelog ? `：${res.manifest.changelog}` : ''}`;
-          actionWrap.replaceChildren(el('button', {
-            class: 'btn btn-primary btn-sm',
-            type: 'button',
-            onclick: async () => {
-              try {
-                await applyWebHotUpdate(res.manifest);
-              } catch (err) {
-                toast(`热更新失败：${err.message}`, { type: 'err' });
-              }
-            },
-          }, '立即下载并热更新'));
-        } else if (res.kind === 'apk') {
-          updateStatus.textContent = `发现大版本更新 APK v${res.manifest.nativeVersion}，需要下载安装最新安装包。`;
-          actionWrap.replaceChildren(el('a', {
-            class: 'btn btn-primary btn-sm',
-            href: res.manifest.apkUrl,
-            target: '_blank',
-            rel: 'noopener noreferrer',
-          }, `下载 APK v${res.manifest.nativeVersion}`));
-        } else if (res.kind === 'unconfigured') {
-          updateStatus.textContent = '当前尚未绑定 GitHub Releases 更新仓库。';
-        } else if (res.kind === 'error') {
-          updateStatus.textContent = `✗ 检查更新失败：${res.error}（已自动保存错误日志，可在下方“错误日志与诊断”查看或复制）`;
-          this.refreshDiagList?.();
-        }
-      },
-    }, '检查客户端更新');
+    const version = this.ctx.state.bootstrap?.content?.version || '';
+    const desc = el('p', { class: 'section-desc' },
+      `当前服务：同源网页${version ? ` · v${version}` : ''} · 口令：${conn.token ? '已配置' : '未设置（本机默认免口令）'}`);
 
     return el('section', { class: 'card settings-section' },
-      el('h2', { class: 'section-title' }, '云端连接与客户端更新'),
-      versionDesc,
+      el('h2', { class: 'section-title' }, '访问口令（局域网 / 自建服务可选）'),
+      desc,
       el('div', { class: 'field-row' },
         el('div', {},
-          el('div', { class: 'field-label' }, '服务器地址与访问口令'),
-          el('div', { class: 'field-desc' }, '配置 Fly.io 云端地址与 APP_ACCESS_TOKEN，手机与电脑共用同一学习进度。'),
+          el('div', { class: 'field-label' }, '访问口令（APP_ACCESS_TOKEN）'),
+          el('div', { class: 'field-desc' }, '启用 ALLOW_LAN 局域网分享或 Docker 自建时，若服务端配置了 APP_ACCESS_TOKEN，可在此填写访问口令。'),
         ),
         el('button', {
           class: 'btn btn-sm', type: 'button',
-          onclick: () => openConnectionModal({ ctx: this.ctx, onSaved: () => this.ctx.refreshBootstrap() }),
-        }, '配置连接'),
+          onclick: () => openTokenModal({ onSaved: () => this.render() }),
+        }, '配置口令'),
       ),
-      el('div', { class: 'field-row' },
-        el('div', {},
-          el('div', { class: 'field-label' }, '分层自动更新（GitHub Releases）'),
-          el('div', { class: 'field-desc' }, '小更新仅下载几十 KB 热更包；底层大更新引导下载新版 APK。'),
-        ),
-        checkBtn,
-      ),
-      updateStatus,
-      actionWrap,
     );
   }
 
@@ -713,35 +655,16 @@ export class SettingsView {
       class: 'btn btn-primary btn-sm',
       type: 'button',
       onclick: async () => {
-        const cfg = await loadMobileConfig().catch(() => ({}));
         const conn = getConnectionConfig();
         const report = formatDiagnosticReport({
-          webVersion: cfg?.webVersion || '',
-          nativeVersion: isNativeApp() ? (cfg?.nativeVersion || '') : '',
+          webVersion: this.ctx.state.bootstrap?.content?.version || '',
+          nativeVersion: '',
           baseUrl: conn.baseUrl || '',
         });
         const ok = await copyTextReliable(report);
         toast(ok ? '已复制诊断日志，可直接粘贴反馈' : '复制失败，请使用导出 JSON', { type: ok ? 'ok' : 'err' });
       },
     }, el('span', { html: icon('copy', 15) }), '一键复制诊断日志');
-
-    const uploadBtn = el('button', {
-      class: 'btn btn-sm',
-      type: 'button',
-      onclick: async () => {
-        const logs = getClientErrorLogs().slice(0, 60);
-        if (!logs.length) {
-          toast('暂无错误日志需要上传');
-          return;
-        }
-        try {
-          const { data } = await post('/api/client-logs', { entries: logs });
-          toast(`已上传 ${data.saved} 条日志到云端（云端共保留 ${data.total} 条）`, { type: 'ok' });
-        } catch (err) {
-          toast(`上传日志失败：${err.message}`, { type: 'err' });
-        }
-      },
-    }, el('span', { html: icon('upload', 15) }), '上传日志到云端');
 
     const exportBtn = el('button', {
       class: 'btn btn-sm',
@@ -776,7 +699,7 @@ export class SettingsView {
       el('h2', { class: 'section-title' }, '错误日志与诊断'),
       countDesc,
       el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:8px' },
-        copyBtn, uploadBtn, exportBtn, clearBtn,
+        copyBtn, exportBtn, clearBtn,
       ),
       listWrap,
     );

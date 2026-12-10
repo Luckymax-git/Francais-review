@@ -3,7 +3,6 @@
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { truncate } from './text.mjs';
@@ -26,7 +25,6 @@ const MIME = {
 };
 
 const LOCAL_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
-const DEFAULT_CAPACITOR_ORIGINS = ['https://localhost', 'capacitor://localhost', 'http://localhost'];
 
 function timingSafeMatch(expected, actual) {
   const a = Buffer.from(String(expected || ''), 'utf8');
@@ -95,75 +93,6 @@ function clientIp(req) {
 export function createRouter({ services, admin, content, db, logger, llm, tts = null, config }) {
   const publicRoot = path.resolve(config.publicDir);
   const keyActionTimes = new Map();
-  const fetchImpl = typeof config?.fetchImpl === 'function' ? config.fetchImpl : globalThis.fetch;
-  const mobileRepoRaw = String(config?.mobileGithubRepo || 'Luckymax-git/Francais-review').trim();
-  const mobileGithubRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(mobileRepoRaw) ? mobileRepoRaw : '';
-  let cachedMobileManifest = null;
-  let cachedMobileManifestAt = 0;
-
-  function redactClientText(input) {
-    return String(input ?? '')
-      .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED_KEY]')
-      .replace(/sk-[0-9A-Za-z_-]{10,}/g, '[REDACTED_KEY]')
-      .replace(/(Bearer\s+)\S+/gi, '$1[REDACTED]')
-      .replace(/([?&](?:token|key|secret)=)[^&\s]+/gi, '$1[REDACTED]')
-      .replace(/(x-app-token\s*[:=]\s*)\S+/gi, '$1[REDACTED]')
-      .slice(0, 800);
-  }
-
-  function redactClientValue(val, depth = 0) {
-    if (val === null || val === undefined || typeof val === 'number' || typeof val === 'boolean') return val;
-    if (typeof val === 'string') return redactClientText(val);
-    if (depth >= 4) return '[TRUNCATED]';
-    if (Array.isArray(val)) return val.slice(0, 25).map((item) => redactClientValue(item, depth + 1));
-    if (typeof val === 'object') {
-      const out = {};
-      for (const [k, v] of Object.entries(val).slice(0, 30)) {
-        if (/^(token|password|secret|authorization|x-app-token|api_key)$/i.test(k)) {
-          out[k] = '[REDACTED]';
-        } else {
-          out[k] = redactClientValue(v, depth + 1);
-        }
-      }
-      return out;
-    }
-    return redactClientText(String(val));
-  }
-
-  function clientLogFilePath() {
-    const dir = config?.logDir || (config?.dataDir ? path.join(config.dataDir, 'logs') : path.join(os.tmpdir(), 'francais-review-logs'));
-    return path.join(path.resolve(dir), 'client-errors.jsonl');
-  }
-
-  async function fetchMobileManifest({ refresh = false } = {}) {
-    if (!mobileGithubRepo) {
-      throw Object.assign(new Error('mobile_repo_unconfigured'), { status: 500 });
-    }
-    if (!refresh && cachedMobileManifest && (Date.now() - cachedMobileManifestAt) < 60_000) {
-      return { ...cachedMobileManifest, proxyBundlePath: '/api/mobile/update-bundle', source: 'server_proxy', cached: true };
-    }
-    const manifestUrl = `https://github.com/${mobileGithubRepo}/releases/latest/download/update-manifest.json`;
-    const upstream = await fetchImpl(manifestUrl, {
-      headers: { Accept: 'application/json', 'User-Agent': 'francais-review-proxy/1.0' },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!upstream.ok) {
-      throw Object.assign(new Error(`upstream_http_${upstream.status}`), { upstreamStatus: upstream.status });
-    }
-    const text = await upstream.text();
-    let manifest;
-    try {
-      manifest = JSON.parse(text);
-    } catch {
-      throw Object.assign(new Error('invalid_manifest_json'), { upstreamStatus: upstream.status });
-    }
-    if (!manifest || typeof manifest !== 'object' || !manifest.webVersion) {
-      throw Object.assign(new Error('invalid_manifest_payload'), { upstreamStatus: upstream.status });
-    }
-    cachedMobileManifest = manifest;
-    cachedMobileManifestAt = Date.now();
-    return { ...manifest, proxyBundlePath: '/api/mobile/update-bundle', source: 'server_proxy', cached: false };
-  }
 
   function parseCookies(req) {
     const out = {};
@@ -210,9 +139,7 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
 
   function allowedCorsOrigins() {
     const configured = Array.isArray(config?.corsOrigins) ? config.corsOrigins.filter(Boolean) : [];
-    if (configured.length) return new Set(configured);
-    if (accessTokenRequired()) return new Set(DEFAULT_CAPACITOR_ORIGINS);
-    return new Set();
+    return new Set(configured);
   }
 
   function resolveCorsOrigin(req) {
@@ -812,107 +739,6 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
       });
       return true;
     }
-    if (method === 'GET' && pathname === '/api/mobile/update-manifest') {
-      try {
-        const refresh = url.searchParams.get('refresh') === '1';
-        const payload = await fetchMobileManifest({ refresh });
-        sendJson(res, 200, payload);
-      } catch (err) {
-        sendJson(res, 502, {
-          error: 'update_manifest_fetch_failed',
-          detail: redactClientText(err?.message || 'fetch failed'),
-          upstream_status: err?.upstreamStatus || null,
-          repo: mobileGithubRepo,
-          request_id: requestId,
-        });
-      }
-      return true;
-    }
-    if (method === 'GET' && pathname === '/api/mobile/update-bundle') {
-      try {
-        if (!mobileGithubRepo) throw new Error('mobile_repo_unconfigured');
-        if (!cachedMobileManifest) {
-          try { await fetchMobileManifest({ refresh: false }); } catch { /* fallback to latest URL */ }
-        }
-        const prefix = `https://github.com/${mobileGithubRepo}/releases/`;
-        const candidateUrl = String(cachedMobileManifest?.bundleUrl || '');
-        const bundleUrl = candidateUrl.startsWith(prefix)
-          ? candidateUrl
-          : `${prefix}latest/download/web-bundle.zip`;
-        const upstream = await fetchImpl(bundleUrl, {
-          headers: { 'User-Agent': 'francais-review-proxy/1.0' },
-          signal: AbortSignal.timeout(30_000),
-        });
-        if (!upstream.ok) {
-          sendJson(res, 502, {
-            error: 'update_bundle_fetch_failed',
-            detail: `upstream_http_${upstream.status}`,
-            upstream_status: upstream.status,
-            request_id: requestId,
-          });
-          return true;
-        }
-        const buf = Buffer.from(await upstream.arrayBuffer());
-        if (buf.length > 25 * 1024 * 1024) {
-          sendJson(res, 502, {
-            error: 'update_bundle_too_large',
-            detail: `size ${buf.length} exceeds 25MB limit`,
-            request_id: requestId,
-          });
-          return true;
-        }
-        res.writeHead(200, {
-          'Content-Type': 'application/zip',
-          'Content-Length': buf.length,
-          'Cache-Control': 'no-store',
-        });
-        res.end(buf);
-      } catch (err) {
-        sendJson(res, 502, {
-          error: 'update_bundle_fetch_failed',
-          detail: redactClientText(err?.message || 'fetch failed'),
-          request_id: requestId,
-        });
-      }
-      return true;
-    }
-    if (method === 'GET' && pathname === '/api/client-logs') {
-      const logFile = clientLogFilePath();
-      const raw = await fsp.readFile(logFile, 'utf8').catch(() => '');
-      const entries = [];
-      for (const line of raw.split(/\r?\n/)) {
-        if (!line.trim()) continue;
-        try { entries.push(JSON.parse(line)); } catch { /* ignore corrupted line */ }
-      }
-      sendJson(res, 200, { entries: entries.slice(-100).reverse() });
-      return true;
-    }
-    if (method === 'POST' && pathname === '/api/client-logs') {
-      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
-      const body = await readJson(req, 64 * 1024);
-      const rawEntries = Array.isArray(body?.entries) ? body.entries : (body && typeof body === 'object' ? [body] : []);
-      const incoming = rawEntries
-        .filter((item) => item && typeof item === 'object')
-        .slice(0, 100)
-        .map((item) => ({
-          ts: String(item.ts || new Date().toISOString()).slice(0, 40),
-          level: String(item.level || 'ERROR').slice(0, 16),
-          category: String(item.category || 'client').slice(0, 32),
-          route: redactClientText(item.route || '').slice(0, 80),
-          message: redactClientText(item.message || ''),
-          detail: redactClientValue(item.detail || {}),
-          received_at: new Date().toISOString(),
-          request_id: requestId,
-        }));
-      const logFile = clientLogFilePath();
-      await fsp.mkdir(path.dirname(logFile), { recursive: true });
-      const existingRaw = await fsp.readFile(logFile, 'utf8').catch(() => '');
-      const existingLines = existingRaw ? existingRaw.split(/\r?\n/).filter((l) => l.trim()) : [];
-      const merged = [...existingLines, ...incoming.map((entry) => JSON.stringify(entry))].slice(-200);
-      await fsp.writeFile(logFile, merged.length ? `${merged.join('\n')}\n` : '', 'utf8');
-      sendJson(res, 200, { ok: true, saved: incoming.length, total: merged.length });
-      return true;
-    }
     if (method === 'GET' && pathname === '/api/bootstrap') {
       sendJson(res, 200, services.bootstrap());
       return true;
@@ -1223,7 +1049,7 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
     res.setHeader('X-Request-Id', requestId);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://api.github.com https://github.com https://objects.githubusercontent.com; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     applyCorsHeaders(req, res);
     const url = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
 
@@ -1234,12 +1060,9 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
           res.end();
           return;
         }
-        const allowQueryToken = req.method === 'GET' && url.pathname === '/api/mobile/update-bundle';
-        const queryToken = allowQueryToken ? url.searchParams.get('token') : '';
         const authorized = !accessTokenRequired()
           || url.pathname === '/api/health'
-          || verifyAccessToken(req)
-          || (allowQueryToken && Boolean(queryToken) && timingSafeMatch(config.accessToken, queryToken));
+          || verifyAccessToken(req);
         if (!authorized) {
           sendJson(res, 401, { error: 'unauthorized', auth_required: true, request_id: requestId });
           return;

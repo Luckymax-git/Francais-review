@@ -63,7 +63,6 @@ function walkWorkspace(rootDir) {
       const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         if (WALK_SKIP_DIRS.has(entry.name)) continue;
-        if (rel === 'mobile/android/app/build' || rel === 'mobile/android/.gradle' || rel === 'mobile/www') continue;
         visit(path.join(dir, entry.name), rel);
       } else if (entry.isFile()) {
         if (entry.name === '=' || entry.name.endsWith('.log')) continue;
@@ -115,7 +114,7 @@ export function auditFileList(files, { rootDir = DEFAULT_ROOT, maxBytes = DEFAUL
     }
     const ext = path.extname(rel).toLowerCase();
     // 跳过测试用例自身里的模拟模式断言
-    if (!TEXT_EXTENSIONS.has(ext) || rel.endsWith('tests/cloud-mobile.test.mjs') || rel === 'scripts/git-preflight.mjs') {
+    if (!TEXT_EXTENSIONS.has(ext) || rel.endsWith('tests/auth-lan.test.mjs') || rel === 'scripts/git-preflight.mjs') {
       continue;
     }
     let content = '';

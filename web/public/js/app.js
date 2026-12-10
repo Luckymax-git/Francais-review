@@ -1,7 +1,6 @@
 /** 应用入口：引导数据、哈希路由、侧栏状态、调试抽屉。 */
 import { get } from './api.js';
-import { el, toast } from './ui.js';
-import { initMobileBridge, openConnectionModal } from './mobile-bridge.js';
+import { el, openTokenModal, toast } from './ui.js';
 import {
   captureClientError, copyTextReliable, formatDiagnosticReport, installGlobalErrorHooks,
 } from './error-log.js';
@@ -120,19 +119,18 @@ function showBootError(error) {
   const main = document.getElementById('main');
   main.replaceChildren(el('div', { class: 'page' },
     el('div', { class: 'error-box', role: 'alert' },
-      el('h3', {}, error?.code === 'unauthorized' ? '需要验证云端访问口令' : '无法加载应用'),
-      el('p', {}, error?.message || '请确认本地或云端服务已启动。'),
+      el('h3', {}, error?.code === 'unauthorized' ? '需要验证访问口令' : '无法加载应用'),
+      el('p', {}, error?.message || '请确认本地或局域网服务已启动。'),
       error?.requestId ? el('div', { class: 'request-id' }, `request_id: ${error.requestId}`) : null,
       el('div', { class: 'row', style: 'margin-top:14px;gap:10px;flex-wrap:wrap' },
         el('button', { class: 'btn btn-primary', type: 'button', onclick: () => boot() }, '重试连接'),
         el('button', {
           class: 'btn', type: 'button',
-          onclick: () => openConnectionModal({
-            ctx,
+          onclick: () => openTokenModal({
             reason: error?.message || '',
             onSaved: () => boot(),
           }),
-        }, '配置云端服务器 / 口令'),
+        }, '配置访问口令'),
         el('button', {
           class: 'btn', type: 'button',
           onclick: async () => {
@@ -221,7 +219,6 @@ async function boot() {
     state.route = parsed.key;
     state.routeParam = parsed.param;
     renderRoute();
-    initMobileBridge(ctx).catch(() => {});
   } catch (error) {
     showBootError(error);
   }

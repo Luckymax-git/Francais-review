@@ -1,5 +1,6 @@
 /** DOM 小工具、图标、Toast、确认对话框。 */
 import { captureClientError } from './error-log.js';
+import { getConnectionConfig, setConnectionConfig } from './api.js';
 
 const ICONS = {
   book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16"/><path d="M8 7h8M8 11h6"/>',
@@ -371,4 +372,59 @@ export function createDropdown({
     close,
     destroy() { close(); root.remove(); },
   };
+}
+
+/** 轻量访问口令配置弹窗（可选，用于开启了 APP_ACCESS_TOKEN 的局域网或自建服务）。 */
+export function openTokenModal({ reason = '', onSaved = null } = {}) {
+  return new Promise((resolve) => {
+    const conn = getConnectionConfig();
+    const tokenInput = el('input', {
+      type: 'password',
+      class: 'text-input',
+      autocomplete: 'off',
+      placeholder: '若服务器开启了 APP_ACCESS_TOKEN 请在此填写口令',
+      value: conn.token || '',
+    });
+
+    const dialog = el('dialog', { class: 'confirm-dialog', 'aria-label': '配置访问口令' },
+      el('div', { class: 'confirm-inner' },
+        el('h3', {}, '访问口令（可选）'),
+        reason ? el('p', { class: 'small muted', style: 'margin-bottom:8px' }, reason) : null,
+        el('p', { class: 'small muted', style: 'margin-bottom:10px' },
+          '仅在服务开启 APP_ACCESS_TOKEN（例如局域网 ALLOW_LAN 访问或自建部署）时需要填写；本机默认模式留空即可。'),
+        el('label', { class: 'small', style: 'display:flex;flex-direction:column;gap:6px' },
+          el('strong', {}, '访问口令（APP_ACCESS_TOKEN）'),
+          tokenInput,
+        ),
+        el('div', { class: 'confirm-actions', style: 'margin-top:16px' },
+          el('button', {
+            class: 'btn', type: 'button',
+            onclick: () => {
+              setConnectionConfig({ baseUrl: conn.baseUrl || '', token: '' });
+              dialog.close();
+              if (typeof onSaved === 'function') onSaved({ token: '' });
+              resolve(null);
+            },
+          }, '清除口令'),
+          el('button', {
+            class: 'btn', type: 'button',
+            onclick: () => { dialog.close(); resolve(null); },
+          }, '取消'),
+          el('button', {
+            class: 'btn btn-primary', type: 'button',
+            onclick: () => {
+              const saved = setConnectionConfig({ baseUrl: conn.baseUrl || '', token: tokenInput.value });
+              dialog.close();
+              toast('访问口令已保存', { type: 'ok' });
+              if (typeof onSaved === 'function') onSaved(saved);
+              resolve(saved);
+            },
+          }, '保存口令'),
+        ),
+      ),
+    );
+    dialog.addEventListener('close', () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+  });
 }
