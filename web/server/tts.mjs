@@ -18,19 +18,35 @@ export const TTS_VOICES = {
   denise: {
     id: 'denise',
     edgeVoice: 'fr-FR-DeniseNeural',
+    lang: 'fr',
     label: 'Denise（标准法语女声 · 默认）',
   },
   henri: {
     id: 'henri',
     edgeVoice: 'fr-FR-HenriNeural',
+    lang: 'fr',
     label: 'Henri（标准法语男声）',
   },
   eloise: {
     id: 'eloise',
     edgeVoice: 'fr-FR-EloiseNeural',
+    lang: 'fr',
     label: 'Éloïse（轻柔法语女声）',
   },
+  zh_xiaoxiao: {
+    id: 'zh_xiaoxiao',
+    edgeVoice: 'zh-CN-XiaoxiaoNeural',
+    lang: 'zh',
+    label: '晓晓（标准中文女声）',
+  },
 };
+
+export function normalizeChineseForSpeech(rawText) {
+  return String(rawText || '')
+    .replace(/[\u00AD\u200B\u200C\u200D\uFEFF\u2060]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 export const TTS_TIERS = ['normal', 'slow'];
 
@@ -51,7 +67,7 @@ export function cacheKeyFor({ voiceId, tier, text }) {
 }
 
 function resolvePythonRuntime(webRoot, env) {
-  const sitePackages = path.join(webRoot, '.tts-venv', 'Lib', 'site-packages');
+  const sitePackages = env.TTS_SITE_PACKAGES || path.join(webRoot, '.tts-venv', 'Lib', 'site-packages');
   if (env.TTS_PYTHON) {
     return { pythonBin: env.TTS_PYTHON, sitePackages: fs.existsSync(sitePackages) ? sitePackages : null };
   }
@@ -271,12 +287,15 @@ export function createTtsService({
     upgradeFallback = false,
     prefer = env.TTS_PREFER || 'edge',
   }) {
-    const normalized = normalizeFrenchForSpeech(rawText, { hAspire });
+    const voice = resolveVoice(rawVoice);
+    const isZh = voice.lang === 'zh';
+    const normalized = isZh
+      ? normalizeChineseForSpeech(rawText)
+      : normalizeFrenchForSpeech(rawText, { hAspire });
     if (!normalized) throw Object.assign(new Error('empty_tts_text'), { status: 400 });
     if (normalized.length > 300) throw Object.assign(new Error('tts_text_too_long'), { status: 400 });
 
     const scope = resolveScope(rawScope, normalized);
-    const voice = resolveVoice(rawVoice);
     const tier = resolveTier(rawTier);
     const key = cacheKeyFor({ voiceId: voice.id, tier, text: normalized });
 
@@ -294,6 +313,7 @@ export function createTtsService({
 
     const promise = (async () => {
       const { edgeFile, piperFile } = pathsFor(key, scope);
+      const allowPiper = !isZh && piperReady;
       if (typeof synthesizeImpl === 'function') {
         const res = await synthesizeImpl({
           text: normalized,
@@ -301,7 +321,7 @@ export function createTtsService({
           tier,
           scope,
           edgeFile,
-          piperFile,
+          piperFile: isZh ? '' : piperFile,
           prefer,
           timeoutSec,
         });
@@ -314,8 +334,8 @@ export function createTtsService({
         voice: voice.edgeVoice,
         tier,
         out_edge: edgeFile,
-        out_piper: piperFile,
-        piper_model: piperReady ? modelPath : '',
+        out_piper: allowPiper ? piperFile : '',
+        piper_model: allowPiper ? modelPath : '',
         timeout_sec: timeoutSec,
         prefer,
       });
@@ -361,7 +381,7 @@ export function createTtsService({
 
   function prefetch(items = [], { voice = 'denise' } = {}) {
     if (!isAvailable() || !Array.isArray(items) || !items.length) return 0;
-    const batch = items.slice(0, 8);
+    const batch = items.slice(0, 36);
     let queued = 0;
     for (const item of batch) {
       const text = typeof item === 'string' ? item : item?.text;
@@ -369,10 +389,11 @@ export function createTtsService({
       // 严禁预取动态或整句音频，句子只在用户点播时按需合成进有界 LRU 池。
       const itemScope = typeof item === 'object' ? item.scope : null;
       if (resolveScope(itemScope, text) === 'sentence') continue;
+      const itemVoice = (typeof item === 'object' && item.voice) ? item.voice : voice;
       const tier = typeof item === 'object' ? (item.tier || 'normal') : 'normal';
       const hAspire = typeof item === 'object' ? Boolean(item.h_aspire) : false;
       queued += 1;
-      synthesize({ text, voice, tier, scope: 'word', hAspire }).catch(() => {});
+      synthesize({ text, voice: itemVoice, tier, scope: 'word', hAspire }).catch(() => {});
     }
     return queued;
   }
@@ -402,7 +423,8 @@ export function createTtsService({
     return {
       available: isAvailable(),
       default_voice: 'denise',
-      voices: Object.values(TTS_VOICES).map((v) => ({ id: v.id, label: v.label })),
+      voices: Object.values(TTS_VOICES).filter((v) => v.lang !== 'zh').map((v) => ({ id: v.id, label: v.label })),
+      zh_voices: Object.values(TTS_VOICES).filter((v) => v.lang === 'zh').map((v) => ({ id: v.id, label: v.label })),
       tiers: TTS_TIERS,
       piper_ready: piperReady,
       cache_files: wordStats.cacheFiles,

@@ -90,7 +90,7 @@ function clientIp(req) {
   return req.socket?.remoteAddress || '';
 }
 
-export function createRouter({ services, admin, content, db, logger, llm, tts = null, config }) {
+export function createRouter({ services, admin, content, db, logger, llm, tts = null, drill = null, config }) {
   const publicRoot = path.resolve(config.publicDir);
   const keyActionTimes = new Map();
 
@@ -842,6 +842,48 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
     if (method === 'POST' && pathname === '/api/sprint/abandon') {
       const body = await readJson(req).catch(() => ({}));
       sendJson(res, 200, services.abandonSprint(body.sprint_id));
+      return true;
+    }
+
+    if (method === 'GET' && pathname === '/api/drill/catalog') {
+      if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
+      sendJson(res, 200, drill.catalog());
+      return true;
+    }
+    if (method === 'POST' && pathname === '/api/drill/start') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
+      const body = await readJson(req).catch(() => ({}));
+      sendJson(res, 200, drill.startSession({
+        category: body.category || 'all',
+        count: body.count ?? 12,
+        onlyUncleared: body.only_uncleared !== false,
+        wordIds: Array.isArray(body.word_ids) ? body.word_ids : null,
+      }));
+      return true;
+    }
+    if (method === 'POST' && pathname === '/api/drill/next') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
+      const body = await readJson(req);
+      sendJson(res, 200, drill.nextQuestion(body.session_id));
+      return true;
+    }
+    if (method === 'POST' && pathname === '/api/drill/answer') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
+      const body = await readJson(req);
+      sendJson(res, 200, drill.submitAnswer(body.session_id, {
+        questionId: body.question_id,
+        answer: body.answer,
+      }));
+      return true;
+    }
+    if (method === 'POST' && pathname === '/api/drill/reset') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
+      const body = await readJson(req).catch(() => ({}));
+      sendJson(res, 200, drill.resetProgress({ category: body.category || 'all' }));
       return true;
     }
 

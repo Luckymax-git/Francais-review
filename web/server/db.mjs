@@ -1107,6 +1107,17 @@ const MIGRATIONS = [
       );
     },
   },
+  {
+    version: 22,
+    // 第 97 课衣物颜色速背：仅记录已过关状态（无记忆曲线/SRS 字段）。
+    sql: `
+      CREATE TABLE IF NOT EXISTS drill_cleared (
+        word_id TEXT PRIMARY KEY,
+        cleared_count INTEGER NOT NULL DEFAULT 1,
+        last_cleared_at TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 export const XV1_KNOWN_INTRODUCED_AT = '2026-01-01T00:00:00.000Z';
@@ -1968,7 +1979,7 @@ export function resetProgress(db) {
     db.exec('DELETE FROM session_plans');
     db.exec('DELETE FROM micro_sprint_sessions');
     db.exec('DELETE FROM settings WHERE key = \'x_v1_initialized\'');
-    db.exec('UPDATE lessons SET unlocked = 0, unlocked_at = NULL, unlock_source = NULL WHERE id NOT IN (98, 99)');
+    db.exec('UPDATE lessons SET unlocked = 0, unlocked_at = NULL, unlock_source = NULL WHERE id NOT IN (97, 98, 99)');
     db.exec('UPDATE activity_items SET in_pool = 1, times_seen = 0, last_served_at = NULL');
   });
 }
@@ -2066,7 +2077,7 @@ export function initializeXV1(db, content, { force = false } = {}) {
       SET unlocked = CASE WHEN id <= 6 THEN 1 ELSE 0 END,
           unlocked_at = CASE WHEN id <= 6 THEN COALESCE(unlocked_at, ?) ELSE NULL END,
           unlock_source = CASE WHEN id <= 6 THEN COALESCE(unlock_source, 'x_v1_default') ELSE NULL END
-      WHERE id NOT IN (98, 99)
+      WHERE id NOT IN (97, 98, 99)
     `).run(nowIso());
 
     const upsert = db.prepare(`
@@ -2099,6 +2110,7 @@ export function initializeXV1(db, content, { force = false } = {}) {
 }
 
 export const SUPPLEMENTARY_NOUNS_LESSON = 98;
+export const CLOTHING_DRILL_LESSON = 97;
 
 /**
  * 根据补充名词字段推导规范的冠词展示形式、接受变体和 h aspiré 状态。
@@ -2218,21 +2230,151 @@ export function upsertSupplementaryNouns(db, seed) {
         deleteForms.run(existing.id);
         insertForm.run(existing.id, f.lemma, 'lemma');
         updated += 1;
+    } else {
+      insertWord.run(
+        id, SUPPLEMENTARY_NOUNS_LESSON, order, f.lemma, f.pos_raw,
+        f.gender, f.article_mode, f.answer_display, acceptedJson,
+        acceptedJson, senseZh,
+        f.h_aspire ? 1 : 0, f.h_aspire_state, category,
+        nkey, now,
+      );
+      deleteForms.run(id);
+      insertForm.run(id, f.lemma, 'lemma');
+      inserted += 1;
+    }
+  }
+  });
+  return { lesson_id: SUPPLEMENTARY_NOUNS_LESSON, total: items.length, inserted, updated };
+}
+
+/**
+ * 幂等同步第 97 课「衣物、颜色与描述」分类词汇库（81 词，覆盖第 9 课同类词）。
+ */
+export function upsertLesson97Vocabulary(db, seed) {
+  const items = Array.isArray(seed?.items) ? seed.items : [];
+  if (!items.length) return { lesson_id: CLOTHING_DRILL_LESSON, total: 0, inserted: 0, updated: 0 };
+  const now = nowIso();
+  let inserted = 0;
+  let updated = 0;
+  withTransaction(db, () => {
+    db.prepare(`
+      INSERT INTO lessons (id, title, theme, grammar_tags, unlocked, unlocked_at, unlock_source)
+      VALUES (?, ?, ?, ?, 1, ?, 'supplementary')
+      ON CONFLICT(id) DO UPDATE SET
+        title = excluded.title,
+        theme = excluded.theme,
+        unlocked = 1,
+        unlocked_at = COALESCE(lessons.unlocked_at, excluded.unlocked_at),
+        unlock_source = 'supplementary'
+    `).run(
+      CLOTHING_DRILL_LESSON,
+      seed?.title || '衣物、颜色与描述',
+      seed?.theme || '衣物、颜色、花纹、材质与尺寸感觉（含第9课同类词）',
+      JSON.stringify(['articles', 'gender_number', 'adjective_agreement']),
+      now,
+    );
+
+    const findById = db.prepare('SELECT id, content_origin, deleted_at FROM word_senses WHERE id = ?');
+    const findByKey = db.prepare('SELECT id, content_origin, deleted_at FROM word_senses WHERE natural_key = ? AND deleted_at IS NULL');
+    const insertWord = db.prepare(`
+      INSERT INTO word_senses (
+        id, lesson_id, in_lesson_order, lemma, pos_raw, kind, entry_type,
+        gender, gender_applicable, feminine_form, plural_form, article_mode, answer_display, accepted_json,
+        accepted_article_variants, sense_zh, grammar_tags, source, content_origin,
+        h_aspire, h_aspire_state, note, review_status, draft,
+        natural_key, updated_at
+      ) VALUES (
+        ?, ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?,
+        ?, ?, '["articles","gender_number","adjective_agreement"]', 'supplementary', 'seed_json',
+        ?, ?, ?, 'ready', 0,
+        ?, ?
+      )
+    `);
+    const updateWord = db.prepare(`
+      UPDATE word_senses SET
+        in_lesson_order = ?, lemma = ?, pos_raw = ?, kind = ?, entry_type = ?,
+        gender = ?, gender_applicable = ?, feminine_form = ?, plural_form = ?, article_mode = ?,
+        answer_display = ?, accepted_json = ?, accepted_article_variants = ?,
+        sense_zh = ?, h_aspire = ?, h_aspire_state = ?, note = ?,
+        natural_key = ?, updated_at = ?
+      WHERE id = ?
+    `);
+    const deleteForms = db.prepare('DELETE FROM word_forms WHERE word_id = ?');
+    const insertForm = db.prepare('INSERT INTO word_forms (word_id, form, form_type) VALUES (?, ?, ?)');
+
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      const order = Number(item.order) || (i + 1);
+      const id = `l97-${String(order).padStart(3, '0')}`;
+      const isNounRule = item.grading_rule === 'noun_article';
+      const lemma = String(item.lemma || '').trim();
+      const posRaw = String(item.pos_raw || 'word').trim();
+      const isPhrase = posRaw.startsWith('loc') || lemma.includes(' ');
+      const kind = isPhrase ? 'phrase' : 'word';
+      const entryType = isPhrase ? 'phrase' : 'word';
+      const nounFields = isNounRule ? buildSupplementaryNounFields(item) : null;
+      const gender = isNounRule ? nounFields.gender : (item.gender || 'none');
+      const genderApplicable = isNounRule ? 1 : (item.grading_rule === 'color_pair' ? 1 : 0);
+      const feminineForm = item.feminine_form || null;
+      const pluralForm = item.plural_form || null;
+      const articleMode = isNounRule ? nounFields.article_mode : 'none';
+      const answerDisplay = String(item.answer_display || nounFields?.answer_display || lemma).trim();
+      const acceptedList = Array.isArray(item.accepted) && item.accepted.length
+        ? [...new Set([...(nounFields?.accepted || []), ...item.accepted])]
+        : (nounFields?.accepted || [answerDisplay]);
+      const acceptedJson = JSON.stringify(acceptedList);
+      const hAspire = Boolean(item.h_aspire);
+      const hState = /^[hH]/.test(lemma) ? (hAspire ? 'true' : 'false') : 'not_applicable';
+      const category = String(item.category || '').trim();
+      const senseZh = String(item.sense_zh || '').trim();
+      const nkey = wordNaturalKey(CLOTHING_DRILL_LESSON, lemma, posRaw);
+
+      const existing = findById.get(id) || findByKey.get(nkey);
+      if (existing) {
+        if (existing.deleted_at || existing.content_origin === 'manual') continue;
+        updateWord.run(
+          order, lemma, posRaw, kind, entryType,
+          gender, genderApplicable, feminineForm, pluralForm, articleMode,
+          answerDisplay, acceptedJson, acceptedJson,
+          senseZh, hAspire ? 1 : 0, hState, category,
+          nkey, now, existing.id,
+        );
+        deleteForms.run(existing.id);
+        insertForm.run(existing.id, lemma, 'lemma');
+        if (feminineForm) insertForm.run(existing.id, feminineForm, 'feminine');
+        updated += 1;
       } else {
         insertWord.run(
-          id, SUPPLEMENTARY_NOUNS_LESSON, order, f.lemma, f.pos_raw,
-          f.gender, f.article_mode, f.answer_display, acceptedJson,
+          id, CLOTHING_DRILL_LESSON, order, lemma, posRaw, kind, entryType,
+          gender, genderApplicable, feminineForm, pluralForm, articleMode, answerDisplay, acceptedJson,
           acceptedJson, senseZh,
-          f.h_aspire ? 1 : 0, f.h_aspire_state, category,
+          hAspire ? 1 : 0, hState, category,
           nkey, now,
         );
         deleteForms.run(id);
-        insertForm.run(id, f.lemma, 'lemma');
+        insertForm.run(id, lemma, 'lemma');
+        if (feminineForm) insertForm.run(id, feminineForm, 'feminine');
         inserted += 1;
       }
     }
   });
-  return { lesson_id: SUPPLEMENTARY_NOUNS_LESSON, total: items.length, inserted, updated };
+  return { lesson_id: CLOTHING_DRILL_LESSON, total: items.length, inserted, updated };
+}
+
+/**
+ * 幂等锁定第 98 课「补充名词」，将其移出一切学习与复习队列。
+ */
+export function lockLesson98ForDrill(db) {
+  const now = nowIso();
+  const res = db.prepare(`
+    UPDATE lessons
+    SET learning_locked_at = COALESCE(learning_locked_at, ?),
+        learning_lock_reason = COALESCE(learning_lock_reason, ?),
+        learning_locked_by = COALESCE(learning_locked_by, ?)
+    WHERE id = ?
+  `).run(now, '暂锁第 98 课，专注第 97 课词汇速背', 'l97_drill', SUPPLEMENTARY_NOUNS_LESSON);
+  return { locked: res.changes > 0 };
 }
 
 /**

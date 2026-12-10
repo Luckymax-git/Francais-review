@@ -26,7 +26,7 @@ import { createActivityRegistry, ACTIVITY_IDS } from './activities.mjs';
 import { createConjugationService } from './conjugation.mjs';
 import {
   resolveWordEligibility, isKnownForActivities, planLayersFor,
-  SUPPLEMENTARY_NOUNS_LESSON, SUPPLEMENTARY_VERBS_LESSON,
+  CLOTHING_DRILL_LESSON, SUPPLEMENTARY_NOUNS_LESSON, SUPPLEMENTARY_VERBS_LESSON,
   isBlockedSupplementaryWord, isSupplementaryNounWord,
 } from './eligibility.mjs';
 import { SESSION_PLAN_RULES, REVIEW_STALE_RULES, planQuotas, createWordPlanner, scheduleRetryInQueue, computeErrorDiagnostics } from './word-plan.mjs';
@@ -1635,7 +1635,7 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
     if (!settings.auto_unlock) return [];
     const unlockedNow = [];
     const lessons = db.prepare('SELECT * FROM lessons ORDER BY id').all()
-      .filter((lesson) => ![SUPPLEMENTARY_NOUNS_LESSON, SUPPLEMENTARY_VERBS_LESSON].includes(Number(lesson.id)));
+      .filter((lesson) => ![CLOTHING_DRILL_LESSON, SUPPLEMENTARY_NOUNS_LESSON, SUPPLEMENTARY_VERBS_LESSON].includes(Number(lesson.id)));
     const states = getAllStates(db);
     let guard = 0;
     while (guard < lessons.length) {
@@ -1867,7 +1867,8 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
       lessons.filter((l) => l.unlocked && !l.learning_locked).map((l) => l.id),
     );
     const textbookNewCandidates = lessons
-      .filter((lesson) => lesson.unlocked && !lesson.learning_locked && lesson.id >= 5 && lesson.id !== SUPPLEMENTARY_NOUNS_LESSON)
+      .filter((lesson) => lesson.unlocked && !lesson.learning_locked && lesson.id >= 5
+        && ![CLOTHING_DRILL_LESSON, SUPPLEMENTARY_NOUNS_LESSON, SUPPLEMENTARY_VERBS_LESSON].includes(Number(lesson.id)))
       .flatMap((lesson) => content.lessonWords(lesson.id).filter((w) => (
         !isBlockedSupplementaryWord(w) && !states.get(w.id)?.introduced_at
       )));
@@ -1959,7 +1960,8 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
     }
     l98Summary.categories = [...l98CatMap.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
     const triageLessons = lessons
-      .filter((l) => l.unlocked && !l.learning_locked && l.id >= 5 && l.id !== SUPPLEMENTARY_NOUNS_LESSON)
+      .filter((l) => l.unlocked && !l.learning_locked && l.id >= 5
+        && ![CLOTHING_DRILL_LESSON, SUPPLEMENTARY_NOUNS_LESSON, SUPPLEMENTARY_VERBS_LESSON].includes(Number(l.id)))
       .map((l) => ({
         id: l.id,
         title: l.title,
