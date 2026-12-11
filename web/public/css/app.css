@@ -2148,5 +2148,149 @@ table.simple th { color: var(--faint); font-size: 11.5px; font-weight: 700; text
   font-weight: 600;
 }
 
+/* ------------------------------ 文章听写 Dictée ------------------------------ */
+.dictee-audio-box audio {
+  border-radius: 10px;
+}
+.dictee-structure-hint {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.dictee-dropzone {
+  padding: 26px 18px;
+  border: 2px dashed color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-radius: 14px;
+  background: var(--surface-2);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease, transform .15s ease;
+}
+.dictee-dropzone:hover,
+.dictee-dropzone:focus-visible,
+.dictee-dropzone.dragover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
+  outline: none;
+}
+.dictee-thumb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+.dictee-thumb {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+}
+.dictee-thumb img {
+  width: 100%;
+  height: 140px;
+  object-fit: cover;
+  display: block;
+}
+.dictee-thumb-foot {
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.dictee-score-circle {
+  min-width: 96px;
+  min-height: 96px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid var(--line);
+  background: var(--surface-2);
+  padding: 10px;
+}
+.dictee-score-circle strong {
+  font-size: 28px;
+  line-height: 1;
+}
+.dictee-score-circle span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.dictee-score-circle.ok {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.dictee-score-circle.partial {
+  border-color: var(--gold, #b7791f);
+}
+.dictee-score-circle.bad {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.dictee-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+.dictee-breakdown-item {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 2px;
+}
+.dictee-breakdown-item.has-err {
+  border-color: color-mix(in srgb, var(--bad) 45%, var(--line));
+}
+.dictee-sentence-list {
+  display: grid;
+  gap: 10px;
+}
+.dictee-sentence-row {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.dictee-sentence-row.ok {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--line));
+}
+.dictee-sentence-row.err {
+  border-color: color-mix(in srgb, var(--bad) 45%, var(--line));
+}
+.dictee-glossary-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dictee-history-list {
+  display: grid;
+  gap: 8px;
+}
+.dictee-history-item {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  cursor: pointer;
+}
+.dictee-history-item:hover,
+.dictee-history-item.active {
+  border-color: var(--accent);
+}
+
+
 
 

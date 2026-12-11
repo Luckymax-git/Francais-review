@@ -23,7 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(__dirname, '..');
 const PROJECT_ROOT = path.resolve(WEB_ROOT, '..');
 const BACKUP_ROOT = path.join(PROJECT_ROOT, 'backups');
-export const CURRENT_SCHEMA_VERSION = 21;
+export const CURRENT_SCHEMA_VERSION = 23;
 
 const EXCLUDES = new Set([
   'backups', 'node_modules', '.git', '.cache', 'logs', 'tmp', 'temp', '__pycache__',

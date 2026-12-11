@@ -109,7 +109,11 @@ test('TTS 缓存、单飞去重与降级升级机制', async () => {
 test('迁移 v16/v17：默认声线为单语法语 denise（兼容旧 vivienne 自动迁移）且无 MultilingualNeural', async () => {
   const { TTS_VOICES } = await import('../server/tts.mjs');
   for (const voice of Object.values(TTS_VOICES)) {
-    assert.ok(voice.edgeVoice.startsWith('fr-FR-'));
+    if (voice.lang === 'zh') {
+      assert.ok(voice.edgeVoice.startsWith('zh-CN-'));
+    } else {
+      assert.ok(voice.edgeVoice.startsWith('fr-FR-'));
+    }
     assert.ok(!voice.edgeVoice.includes('Multilingual'), `禁止使用会误判短词语种的 Multilingual 声线: ${voice.edgeVoice}`);
   }
 

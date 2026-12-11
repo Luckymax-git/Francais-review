@@ -5,6 +5,7 @@
 备引擎：Piper 本地离线神经模型（fr_FR-siwis-medium.onnx，断网/超时自动无缝兜底）。
 """
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import shutil
@@ -86,7 +87,7 @@ async def synth_edge(text: str, voice: str, tier: str, out_path: str, timeout_se
     rate = "-20%" if tier == "slow" else "+0%"
     out_file = Path(out_path)
     out_file.parent.mkdir(parents=True, exist_ok=True)
-    tmp_file = out_file.with_suffix(".mp3.tmp")
+    tmp_file = out_file.with_name(f"{out_file.name}.{threading.get_ident()}.tmp")
     comm = edge_tts.Communicate(text, voice=voice, rate=rate)
     await asyncio.wait_for(comm.save(str(tmp_file)), timeout=timeout_sec)
     if not tmp_file.exists() or tmp_file.stat().st_size == 0:
@@ -99,17 +100,18 @@ def synth_piper(text: str, tier: str, out_path: str, model_path: str):
 
     if not model_path or not os.path.exists(model_path):
         raise FileNotFoundError(f"piper_model_missing:{model_path}")
-    voice = get_piper_voice(model_path)
-    length_scale = 1.25 if tier == "slow" else 1.0
-    out_file = Path(out_path)
-    out_file.parent.mkdir(parents=True, exist_ok=True)
-    tmp_file = out_file.with_suffix(".wav.tmp")
-    syn_cfg = SynthesisConfig(length_scale=length_scale)
-    with wave.open(str(tmp_file), "wb") as wf:
-        voice.synthesize_wav(text, wf, syn_config=syn_cfg)
-    if not tmp_file.exists() or tmp_file.stat().st_size <= 44:
-        raise RuntimeError("piper_empty_audio")
-    os.replace(tmp_file, out_file)
+    with _PIPER_LOCK:
+        voice = get_piper_voice(model_path)
+        length_scale = 1.25 if tier == "slow" else 1.0
+        out_file = Path(out_path)
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp_file = out_file.with_name(f"{out_file.name}.{threading.get_ident()}.wav.tmp")
+        syn_cfg = SynthesisConfig(length_scale=length_scale)
+        with wave.open(str(tmp_file), "wb") as wf:
+            voice.synthesize_wav(text, wf, syn_config=syn_cfg)
+        if not tmp_file.exists() or tmp_file.stat().st_size <= 44:
+            raise RuntimeError("piper_empty_audio")
+        os.replace(tmp_file, out_file)
 
 
 def run_with_timeout(fn, timeout_sec: float):
@@ -184,21 +186,36 @@ def handle_request(req: dict) -> dict:
     return {"id": req_id, "ok": False, "error": edge_error or "no_tts_provider"}
 
 
-def main():
-    while True:
-        line = sys.stdin.readline()
-        if not line:
-            break
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            req = json.loads(line)
-            resp = handle_request(req)
-        except Exception as err:
-            resp = {"id": None, "ok": False, "error": f"worker_error: {err}"}
-        sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+_STDOUT_LOCK = threading.Lock()
+_PIPER_LOCK = threading.Lock()
+
+
+def _emit(resp: dict):
+    line = json.dumps(resp, ensure_ascii=False) + "\n"
+    with _STDOUT_LOCK:
+        sys.stdout.write(line)
         sys.stdout.flush()
+
+
+def _process_line(line: str):
+    try:
+        req = json.loads(line)
+        resp = handle_request(req)
+    except Exception as err:
+        resp = {"id": None, "ok": False, "error": f"worker_error: {err}"}
+    _emit(resp)
+
+
+def main():
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        while True:
+            line = sys.stdin.readline()
+            if not line:
+                break
+            line = line.strip()
+            if not line:
+                continue
+            pool.submit(_process_line, line)
 
 
 if __name__ == "__main__":

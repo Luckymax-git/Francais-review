@@ -5,7 +5,6 @@ import {
   captureClientError, copyTextReliable, formatDiagnosticReport, installGlobalErrorHooks,
 } from './error-log.js';
 import { DebugConsole } from './debug.js';
-import { DrillView } from './views/drill.js';
 import { WordsView } from './views/words.js';
 import { SprintView } from './views/sprint.js';
 import { VerbsView } from './views/verbs.js';
@@ -14,7 +13,6 @@ import { SettingsView } from './views/settings.js';
 import { ProgressView } from './views/progress.js';
 
 const ROUTES = {
-  drill: { view: DrillView, title: '97课速背', nav: 'drill' },
   words: { view: WordsView, title: '单词', nav: 'words' },
   sprint: { view: SprintView, title: '微冲刺', nav: 'sprint' },
   verbs: { view: VerbsView, title: '动词变位', nav: 'verbs' },
@@ -23,7 +21,7 @@ const ROUTES = {
   settings: { view: SettingsView, title: '设置', nav: 'settings' },
 };
 
-const state = { bootstrap: null, route: 'drill', routeParam: null };
+const state = { bootstrap: null, route: 'words', routeParam: null };
 const cache = {};
 let currentView = null;
 let debug = null;
@@ -44,12 +42,12 @@ const ctx = {
 function parseRoute() {
   const hash = location.hash.replace(/^#\/?/, '');
   const parts = hash.split('?')[0].split('/').filter(Boolean);
-  const key = ROUTES[parts[0]] ? parts[0] : 'drill';
+  const key = ROUTES[parts[0]] ? parts[0] : 'words';
   return { key, param: parts[1] === 'session' ? (parts[2] || null) : (parts[1] || null) };
 }
 
 function navigate(route) {
-  const target = ROUTES[route] ? route : 'drill';
+  const target = ROUTES[route] ? route : 'words';
   if (location.hash === `#/${target}`) {
     renderRoute();
     return;

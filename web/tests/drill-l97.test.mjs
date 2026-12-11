@@ -294,3 +294,40 @@ test('中文 TTS 声线 zh_xiaoxiao 不回退法语 Piper，且 prefetch 严格�
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('双课速背升级：支持第 98 课 257 词（21 分类），中文判分不串台第 97 课且重置互不干扰', () => {
+  withTempEnv(({ db, content }) => {
+    const drill = createDrillService({ db, content, rng: () => 0.25 });
+
+    // 1. 第 97 课与第 98 课目录双课统计
+    const cat97 = drill.catalog({ lessonId: 97 });
+    assert.equal(cat97.lesson_id, 97);
+    assert.equal(cat97.total, 81);
+    assert.equal(cat97.lessons.length, 2);
+
+    const cat98 = drill.catalog({ lessonId: 98 });
+    assert.equal(cat98.lesson_id, 98);
+    assert.equal(cat98.total, 257);
+    assert.equal(cat98.categories.length, 21);
+
+    // 2. 第 98 课 order=1（tomate / 番茄）绝不能误匹配第 97 课 order=1（衬衫）的同义词表
+    const start98 = drill.startSession({ lessonId: 98, wordIds: ['supp-n98-001', 'supp-n98-003'] });
+    assert.equal(start98.lesson_id, 98);
+    assert.equal(start98.words.length, 2);
+    const tomate = start98.words[0];
+    assert.equal(tomate.word_id, 'supp-n98-001');
+    assert.equal(gradeDrillAnswer(tomate, 'tomate').reason, 'missing_article');
+    assert.equal(gradeDrillAnswer(tomate, 'la tomate').correct, true);
+    assert.equal(gradeDrillAnswer(tomate, 'une tomate').correct, true);
+    assert.equal(gradeDrillChineseAnswer(tomate, '番茄').correct, true);
+    assert.equal(gradeDrillChineseAnswer(tomate, '西红柿').correct, true);
+    assert.equal(gradeDrillChineseAnswer(tomate, '男士衬衫').correct, false, '第 98 课第 1 词绝不可匹配第 97 课第 1 词同义词');
+
+    // 3. 验证写入 97 课与 98 课过关后，按课次重置互不清空
+    db.prepare('INSERT INTO drill_cleared (word_id, cleared_count, last_cleared_at) VALUES (?, 1, ?)').run('l97-001', '2026-12-10T00:00:00Z');
+    db.prepare('INSERT INTO drill_cleared (word_id, cleared_count, last_cleared_at) VALUES (?, 1, ?)').run('supp-n98-001', '2026-12-10T00:00:00Z');
+    const afterReset98 = drill.resetProgress({ lessonId: 98, category: '蔬菜' });
+    assert.equal(afterReset98.cleared_total, 0);
+    assert.equal(drill.catalog({ lessonId: 97 }).cleared_total, 1, '重置第 98 课不得清掉第 97 课进度');
+  });
+});

@@ -1,0 +1,542 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import EventEmitter from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  openDatabase, initializeContent, upsertSupplementaryNouns,
+  upsertLesson97Vocabulary, lockLesson98ForDrill,
+} from '../server/db.mjs';
+import { createContent, hydrateContentFromDb } from '../server/content.mjs';
+import { createServices } from '../server/services.mjs';
+import { createAdminService } from '../server/admin.mjs';
+import { createLLM } from '../server/llm.mjs';
+import { createTtsService } from '../server/tts.mjs';
+import { createRouter } from '../server/api.mjs';
+import {
+  DICTEE_AUDIO_CONFIG, FRENCH_PUNCTUATION_SPEECH, extractMpegFrames,
+  makeSilentFrames, synthesizeDicteeAudio, tokenizeDicteeSentence,
+} from '../server/dictee-audio.mjs';
+import { createDicteeService, MAX_OUT_OF_SCOPE_WORDS } from '../server/dictee.mjs';
+
+const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DATA_DIR = path.join(WEB_ROOT, 'data');
+const PUBLIC_DIR = path.join(WEB_ROOT, 'public');
+const logger = {
+  debug() {}, info() {}, warn() {}, error() {},
+  isDebug() { return false; }, isVerbose() { return false; },
+};
+
+// 构造带有 ID3v2 头 + 合法 MPEG-2 24kHz 48kbps Mono (144 字节/帧 = 24ms) 的合成测试 MP3 Buffer
+function makeFakeEdgeMp3(frameCount = 4, tagByte = 0x11) {
+  const id3 = Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]); // 10B empty ID3v2
+  const frames = [];
+  for (let i = 0; i < frameCount; i += 1) {
+    const f = Buffer.alloc(144, tagByte);
+    f[0] = 0xff;
+    f[1] = 0xf3;
+    f[2] = 0x64;
+    f[3] = 0xc4;
+    frames.push(f);
+  }
+  return Buffer.concat([id3, ...frames]);
+}
+
+function makeEnv({ llmMock = true, fetchImpl = null, envExtra = {} } = {}) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fr-dictee-test-'));
+  const dbPath = path.join(tmpDir, 'test.db');
+  const content = createContent(DATA_DIR);
+  const db = openDatabase(dbPath);
+  initializeContent(db, content);
+  upsertSupplementaryNouns(db, content.supplementaryNounsSeed);
+  upsertLesson97Vocabulary(db, content.lesson97Seed);
+  lockLesson98ForDrill(db);
+  hydrateContentFromDb(content, db);
+
+  const env = llmMock
+    ? { LLM_MOCK: '1', ...envExtra }
+    : { LLM_MOCK: '0', GEMINI_API_KEY: 'test-key-dictee', LLM_TIMEOUT_MS: '5000', ...envExtra };
+  const llm = createLLM({ db, logger, env, fetchImpl: fetchImpl || globalThis.fetch });
+
+  const ttsCalls = [];
+  const tts = createTtsService({
+    dataDir: tmpDir,
+    webRoot: WEB_ROOT,
+    logger,
+    env: { ...process.env, TTS_DISABLED: '0' },
+    synthesizeImpl: async (opts) => {
+      ttsCalls.push({ text: opts.text, voice: opts.voice.id, tier: opts.tier, scope: opts.scope });
+      const frames = opts.scope === 'sentence' ? 10 : 3;
+      const buf = makeFakeEdgeMp3(frames, opts.scope === 'sentence' ? 0x22 : 0x33);
+      fs.mkdirSync(path.dirname(opts.edgeFile), { recursive: true });
+      fs.writeFileSync(opts.edgeFile, buf);
+      return { file: opts.edgeFile, mime: 'audio/mpeg', provider: 'edge' };
+    },
+  });
+
+  const dictee = createDicteeService({ db, content, llm, tts, logger, dataDir: tmpDir });
+  const services = createServices({ db, content, logger, llm, tts });
+  const admin = createAdminService({ db, content, services, logger, llm });
+  const router = createRouter({
+    services,
+    admin,
+    content,
+    db,
+    logger,
+    llm,
+    tts,
+    dictee,
+    config: {
+      version: '2.10.0',
+      publicDir: PUBLIC_DIR,
+      dataDir: tmpDir,
+      logDir: path.join(tmpDir, 'logs'),
+      debugEnv: false,
+      accessToken: '',
+      corsOrigins: [],
+    },
+  });
+
+  return {
+    tmpDir,
+    db,
+    content,
+    llm,
+    tts,
+    ttsCalls,
+    dictee,
+    router,
+    close() {
+      try { db.close(); } catch { /* ignore */ }
+      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    },
+  };
+}
+
+async function invokeRouter(router, {
+  method = 'GET',
+  url = '/api/dictee/sessions',
+  headers = {},
+  body = undefined,
+} = {}) {
+  const req = new EventEmitter();
+  req.method = method;
+  req.url = url;
+  req.headers = {
+    host: '127.0.0.1:8123',
+    'x-requested-with': 'francais-review',
+    ...Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])),
+  };
+  req.socket = { remoteAddress: '127.0.0.1', encrypted: false };
+  req.destroy = () => {};
+
+  const outHeaders = {};
+  const chunks = [];
+  let finished = false;
+  let resolveDone;
+  const donePromise = new Promise((resolve) => { resolveDone = resolve; });
+
+  const res = {
+    statusCode: 200,
+    headersSent: false,
+    setHeader(k, v) { outHeaders[String(k).toLowerCase()] = v; },
+    getHeader(k) { return outHeaders[String(k).toLowerCase()]; },
+    writeHead(status, hdrs = {}) {
+      this.statusCode = status;
+      this.headersSent = true;
+      for (const [k, v] of Object.entries(hdrs)) outHeaders[String(k).toLowerCase()] = v;
+    },
+    write(chunk) { chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk))); },
+    end(chunk) {
+      if (chunk !== undefined && chunk !== null) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+      }
+      if (!finished) { finished = true; resolveDone(); }
+    },
+  };
+
+  const p = router.handler(req, res);
+  queueMicrotask(() => {
+    if (body !== undefined) {
+      const payload = typeof body === 'string' ? body : JSON.stringify(body);
+      req.emit('data', Buffer.from(payload, 'utf8'));
+    }
+    req.emit('end');
+  });
+
+  await Promise.all([p, donePromise]);
+  const buffer = Buffer.concat(chunks);
+  const text = buffer.toString('utf8');
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { json = null; }
+  return { status: res.statusCode, headers: outHeaders, text, json, buffer };
+}
+
+test('第 2 段逐词拆分与标点彻底隔离：保留省音与连字符词，6 种标点独立成 token', () => {
+  const tokens = tokenizeDicteeSentence("Aujourd'hui, l'homme porte un t-shirt : est-ce joli ? Oui ! Vraiment ; fin.");
+  const words = tokens.filter((t) => t.kind === 'word').map((t) => t.text);
+  const puncts = tokens.filter((t) => t.kind === 'punct');
+
+  assert.deepEqual(words, ["Aujourd'hui", "l'homme", 'porte', 'un', 't-shirt', 'est-ce', 'joli', 'Oui', 'Vraiment', 'fin']);
+  assert.deepEqual(puncts.map((p) => p.text), [',', ':', '?', '!', ';', '.']);
+  assert.deepEqual(puncts.map((p) => p.speech), [
+    FRENCH_PUNCTUATION_SPEECH[','],
+    FRENCH_PUNCTUATION_SPEECH[':'],
+    FRENCH_PUNCTUATION_SPEECH['?'],
+    FRENCH_PUNCTUATION_SPEECH['!'],
+    FRENCH_PUNCTUATION_SPEECH[';'],
+    FRENCH_PUNCTUATION_SPEECH['.'],
+  ]);
+});
+
+test('纯 JS MPEG 帧解析与三段式听写 MP3 无损拼接：帧边界严密、独立读标点且缓存有界', async () => {
+  const sampleMp3 = makeFakeEdgeMp3(5);
+  const extracted = extractMpegFrames(sampleMp3);
+  assert.equal(extracted.frameCount, 5);
+  assert.equal(extracted.buffer.length, 5 * 144);
+  assert.equal(extracted.durationMs, 120);
+
+  const silence = makeSilentFrames(480, extracted.headerInfo);
+  assert.equal(silence.frameCount, 20);
+  assert.equal(silence.buffer.length, 20 * 144);
+  assert.equal(silence.durationMs, 480);
+
+  const env = makeEnv();
+  try {
+    const synthRes = await synthesizeDicteeAudio({
+      sessionId: 'dictee_unit_01',
+      sentences: ['Il porte un manteau.', 'Tu aimes le café ?'],
+      voice: 'denise',
+      tts: env.tts,
+      dataDir: env.tmpDir,
+      config: { ...DICTEE_AUDIO_CONFIG, maxCachedFiles: 2 },
+    });
+
+    assert.equal(fs.existsSync(synthRes.audioPath), true);
+    const outBytes = fs.readFileSync(synthRes.audioPath);
+    assert.equal(outBytes.length % 144, 0, '拼接输出必须是精确的 MPEG-2 144 字节帧整数倍');
+    const reExtracted = extractMpegFrames(outBytes);
+    assert.equal(reExtracted.buffer.length, outBytes.length, '全部输出字节都应是合法 MPEG 帧');
+    assert.ok(synthRes.durationMs >= 15_000, '三段加第 2 段每句两遍与停顿总时长应明显高于单次全文');
+
+    // 验证第 2 段的词和标点全部以 scope=word、tier=normal 独立合成（绝未合入整句避免连诵）
+    const wordSynths = env.ttsCalls.filter((c) => c.scope === 'word');
+    const sentSynths = env.ttsCalls.filter((c) => c.scope === 'sentence');
+    assert.equal(sentSynths.length, 2, '第 1 段两句各合成一次（第 3 段直接复用帧缓冲不重复调 TTS）');
+    assert.ok(wordSynths.some((c) => c.text === 'point'));
+    assert.ok(wordSynths.some((c) => c.text === "point d'interrogation"));
+    assert.ok(wordSynths.some((c) => c.text === 'manteau'));
+    assert.ok(wordSynths.every((c) => c.tier === 'normal'), '第 2 段单词必须保持 1.0x 正常语速');
+
+    // 校验有界缓存清理（maxCachedFiles = 2）
+    await synthesizeDicteeAudio({
+      sessionId: 'dictee_unit_02',
+      sentences: ['Bonjour.'],
+      voice: 'denise',
+      tts: env.tts,
+      dataDir: env.tmpDir,
+      config: { ...DICTEE_AUDIO_CONFIG, maxCachedFiles: 2 },
+    });
+    await synthesizeDicteeAudio({
+      sessionId: 'dictee_unit_03',
+      sentences: ['Merci !'],
+      voice: 'denise',
+      tts: env.tts,
+      dataDir: env.tmpDir,
+      config: { ...DICTEE_AUDIO_CONFIG, maxCachedFiles: 2 },
+    });
+    const dicteeFiles = fs.readdirSync(path.join(env.tmpDir, 'audio_cache', 'dictee')).filter((n) => n.endsWith('.mp3'));
+    assert.equal(dicteeFiles.length, 2, '超出 maxCachedFiles 上限应自动淘汰旧音频文件');
+  } finally {
+    env.close();
+  }
+});
+
+test('全词表抽词与严格 ≤ 4 超纲词门禁：超纲 > 4 自动重试 1 次修正，仍超限则拦截', async () => {
+  let attempt = 0;
+  let forceExceed = false;
+  const env = makeEnv({
+    llmMock: false,
+    fetchImpl: async (_url, init) => {
+      attempt += 1;
+      const body = JSON.parse(init.body);
+      const userText = String(body.messages[1].content);
+      if (attempt === 1) {
+        assert.ok(!userText.includes('上次超纲过多'));
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              choices: [{
+                message: {
+                  content: JSON.stringify({
+                    title: '超纲重试篇',
+                    sentences: [
+                      'Aujourd hui, astronaute xylophone parapluie crocodile téléphone mangue.',
+                      'Nous aimons le pain.',
+                    ],
+                    passage_zh: '测试超纲',
+                    out_of_scope_glossary: [],
+                  }),
+                },
+              }],
+              usage: { total_tokens: 100 },
+            };
+          },
+        };
+      }
+      if (!forceExceed) {
+        assert.match(userText, /上次超纲过多/);
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              choices: [{
+                message: {
+                  content: JSON.stringify({
+                    title: '合规重构篇',
+                    sentences: [
+                      'Il porte une chemise bleue et un pantalon noir.',
+                      'Nous prenons une tomate et du pain avec un xylophone.',
+                    ],
+                    passage_zh: '他穿着蓝色衬衫和黑色长裤。我们带了一个番茄、面包和一架木琴。',
+                    out_of_scope_glossary: [{ word: 'xylophone', zh: '木琴' }],
+                  }),
+                },
+              }],
+              usage: { total_tokens: 110 },
+            };
+          },
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  title: '仍超纲篇',
+                  sentences: [
+                    'Voici un astronaute avec un xylophone et un parapluie.',
+                    'Voici un crocodile, un hélicoptère et un thermostat.',
+                  ],
+                  passage_zh: '失败',
+                  out_of_scope_glossary: [],
+                }),
+              },
+            }],
+            usage: { total_tokens: 90 },
+          };
+        },
+      };
+    },
+  });
+
+  try {
+    const shoppingWords = env.dictee.sampleWordsForTopic('shopping', 32);
+    assert.equal(shoppingWords.length, 32);
+    const created = await env.dictee.createSession({ topic: 'shopping', lengthPreset: 'short' });
+    assert.equal(attempt, 2, '超纲 > 4 个词应自动反馈重试一次');
+    assert.ok(created.out_of_scope_count <= MAX_OUT_OF_SCOPE_WORDS);
+    assert.equal(created.passage_fr, undefined, '未批改前严格隐藏原文');
+
+    forceExceed = true;
+    await assert.rejects(
+      () => env.dictee.createSession({ topic: 'daily', lengthPreset: 'short' }),
+      (err) => err?.message === 'dictee_too_many_out_of_scope' && err?.status === 422,
+    );
+  } finally {
+    env.close();
+  }
+});
+
+test('听写 HTTP 全流程：生成、防泄密隐藏原文、Range 206 流式播放、手写照/打字双提交与历史记录', async () => {
+  const env = makeEnv({ llmMock: true });
+  try {
+    // 1. 生成中篇（6 句）听写
+    const createRes = await invokeRouter(env.router, {
+      method: 'POST',
+      url: '/api/dictee/sessions',
+      headers: { 'Content-Type': 'application/json' },
+      body: { topic: 'food', length_preset: 'medium', voice: 'denise' },
+    });
+    assert.equal(createRes.status, 200);
+    const sid = createRes.json.id;
+    assert.ok(sid.startsWith('dictee_'));
+    assert.equal(createRes.json.status, 'ready');
+    assert.equal(createRes.json.sentence_count, 6);
+    assert.equal(createRes.json.passage_fr, undefined, '提交前 API 绝不泄露出题原文');
+    assert.equal(createRes.json.passage_zh, undefined);
+    assert.ok(createRes.json.audio_url);
+
+    // 2. HTTP Range 字节范围请求（206 Partial Content & 416 非法范围）
+    const audioFull = await invokeRouter(env.router, {
+      method: 'GET',
+      url: createRes.json.audio_url,
+    });
+    assert.equal(audioFull.status, 200);
+    assert.equal(audioFull.headers['content-type'], 'audio/mpeg');
+    assert.equal(audioFull.headers['accept-ranges'], 'bytes');
+    assert.ok(audioFull.buffer.length > 1000);
+
+    const audioRange = await invokeRouter(env.router, {
+      method: 'GET',
+      url: createRes.json.audio_url,
+      headers: { Range: 'bytes=0-287' },
+    });
+    assert.equal(audioRange.status, 206);
+    assert.equal(audioRange.buffer.length, 288);
+    assert.equal(audioRange.headers['content-range'], `bytes 0-287/${audioFull.buffer.length}`);
+
+    const audioBadRange = await invokeRouter(env.router, {
+      method: 'GET',
+      url: createRes.json.audio_url,
+      headers: { Range: `bytes=${audioFull.buffer.length + 100}-${audioFull.buffer.length + 200}` },
+    });
+    assert.equal(audioBadRange.status, 416);
+
+    // 3. 验证空图/非法提交被拒绝
+    const badSubmit = await invokeRouter(env.router, {
+      method: 'POST',
+      url: `/api/dictee/sessions/${sid}/submit`,
+      headers: { 'Content-Type': 'application/json' },
+      body: { submission_type: 'photo', images: [] },
+    });
+    assert.equal(badSubmit.status, 400);
+
+    // 4. 提交 2 张手写照片 Data URL → 模拟 Gemini 4 OCR 与批改并解锁原文
+    const fakePhoto = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAA==';
+    const submitRes = await invokeRouter(env.router, {
+      method: 'POST',
+      url: `/api/dictee/sessions/${sid}/submit`,
+      headers: { 'Content-Type': 'application/json' },
+      body: { submission_type: 'photo', images: [fakePhoto, fakePhoto] },
+    });
+    assert.equal(submitRes.status, 200);
+    assert.equal(submitRes.json.status, 'graded');
+    assert.equal(submitRes.json.submission_type, 'photo');
+    assert.ok(typeof submitRes.json.score === 'number' && submitRes.json.score >= 0 && submitRes.json.score <= 100);
+    assert.ok(submitRes.json.passage_fr && submitRes.json.passage_fr.length > 20, '批改后应展示标准原文');
+    assert.ok(submitRes.json.grade?.breakdown?.accent);
+    assert.equal(submitRes.json.grade?.sentences?.length, 6);
+
+    // 5. 历史列表与详情持久化回看
+    const listRes = await invokeRouter(env.router, { method: 'GET', url: '/api/dictee/sessions' });
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.json.sessions.length, 1);
+    assert.equal(listRes.json.sessions[0].score, submitRes.json.score);
+
+    // 6. 再创建一篇用键盘输入全对提交
+    const create2 = await invokeRouter(env.router, {
+      method: 'POST',
+      url: '/api/dictee/sessions',
+      headers: { 'Content-Type': 'application/json' },
+      body: { topic: 'daily', length_preset: 'short' },
+    });
+    const rawRow = env.db.prepare('SELECT passage_fr FROM dictee_sessions WHERE id = ?').get(create2.json.id);
+    const submit2 = await invokeRouter(env.router, {
+      method: 'POST',
+      url: `/api/dictee/sessions/${create2.json.id}/submit`,
+      headers: { 'Content-Type': 'application/json' },
+      body: { submission_type: 'text', typed_text: rawRow.passage_fr },
+    });
+    assert.equal(submit2.status, 200);
+    assert.equal(submit2.json.score, 100);
+    assert.equal(submit2.json.submission_type, 'text');
+  } finally {
+    env.close();
+  }
+});
+
+test('Gemini 4 多模态请求载荷封装：image_url 数组正确送达 API 端点并解析成绩单', async () => {
+  let capturedBody = null;
+  const env = makeEnv({
+    llmMock: false,
+    fetchImpl: async (_url, init) => {
+      capturedBody = JSON.parse(init.body);
+      const userMsg = capturedBody.messages[1].content;
+      if (!Array.isArray(userMsg)) {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              choices: [{
+                message: {
+                  content: JSON.stringify({
+                    title: '测试多模态短文',
+                    sentences: ['Il porte une chemise.', 'Tu aimes le café ?'],
+                    passage_zh: '他穿着衬衫。你喜欢咖啡吗？',
+                    out_of_scope_glossary: [],
+                  }),
+                },
+              }],
+              usage: { total_tokens: 60 },
+            };
+          },
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  recognized_text: 'Il porte une chemise. Tu aimes le cafe ?',
+                  score: 96,
+                  breakdown: {
+                    spelling: { count: 0, deduction: 0 },
+                    accent: { count: 1, deduction: 4 },
+                    agreement: { count: 0, deduction: 0 },
+                    punctuation: { count: 0, deduction: 0 },
+                    missing_extra: { count: 0, deduction: 0 },
+                  },
+                  sentences: [
+                    { index: 1, expected: 'Il porte une chemise.', actual: 'Il porte une chemise.', perfect: true, issues: [] },
+                    {
+                      index: 2,
+                      expected: 'Tu aimes le café ?',
+                      actual: 'Tu aimes le cafe ?',
+                      perfect: false,
+                      issues: [{ category: 'accent', expected: 'café', actual: 'cafe', note_zh: '漏写闭音符 é' }],
+                    },
+                  ],
+                  overall_feedback_zh: '整体非常准确，仅 café 漏写重音。',
+                }),
+              },
+            }],
+            usage: { total_tokens: 180 },
+          };
+        },
+      };
+    },
+  });
+
+  try {
+    const sess = await env.dictee.createSession({ topic: 'random', lengthPreset: 'short' });
+    const imgUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==';
+    const graded = await env.dictee.submitAnswer(sess.id, {
+      submissionType: 'photo',
+      images: [imgUrl],
+    });
+    assert.equal(capturedBody.model, 'gemini-4-hydrogen');
+    assert.equal(capturedBody.reasoning_effort, 'low');
+    assert.ok(Array.isArray(capturedBody.messages[1].content));
+    assert.equal(capturedBody.messages[1].content[0].type, 'text');
+    assert.equal(capturedBody.messages[1].content[1].type, 'image_url');
+    assert.equal(capturedBody.messages[1].content[1].image_url.url, imgUrl);
+    assert.equal(graded.score, 96);
+    assert.equal(graded.grade.breakdown.accent.count, 1);
+  } finally {
+    env.close();
+  }
+});

@@ -90,7 +90,7 @@ function clientIp(req) {
   return req.socket?.remoteAddress || '';
 }
 
-export function createRouter({ services, admin, content, db, logger, llm, tts = null, drill = null, config }) {
+export function createRouter({ services, admin, content, db, logger, llm, tts = null, drill = null, dictee = null, config }) {
   const publicRoot = path.resolve(config.publicDir);
   const keyActionTimes = new Map();
 
@@ -847,7 +847,8 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
 
     if (method === 'GET' && pathname === '/api/drill/catalog') {
       if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
-      sendJson(res, 200, drill.catalog());
+      const lessonId = Number(url.searchParams.get('lesson_id')) || 97;
+      sendJson(res, 200, drill.catalog({ lessonId }));
       return true;
     }
     if (method === 'POST' && pathname === '/api/drill/start') {
@@ -855,6 +856,7 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
       if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
       const body = await readJson(req).catch(() => ({}));
       sendJson(res, 200, drill.startSession({
+        lessonId: Number(body.lesson_id) || 97,
         category: body.category || 'all',
         count: body.count ?? 12,
         onlyUncleared: body.only_uncleared !== false,
@@ -883,7 +885,103 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
       if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
       if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
       const body = await readJson(req).catch(() => ({}));
-      sendJson(res, 200, drill.resetProgress({ category: body.category || 'all' }));
+      sendJson(res, 200, drill.resetProgress({
+        lessonId: Number(body.lesson_id) || 97,
+        category: body.category || 'all',
+      }));
+      return true;
+    }
+
+    if (method === 'GET' && pathname === '/api/dictee/sessions') {
+      if (!dictee) throw Object.assign(new Error('dictee_unavailable'), { status: 503 });
+      const limit = Number(url.searchParams.get('limit')) || 20;
+      sendJson(res, 200, dictee.listSessions({ limit }));
+      return true;
+    }
+    if (method === 'POST' && pathname === '/api/dictee/sessions') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!dictee) throw Object.assign(new Error('dictee_unavailable'), { status: 503 });
+      const body = await readJson(req).catch(() => ({}));
+      const voice = body.voice || services.bootstrap?.()?.settings?.tts_voice || 'denise';
+      const created = await dictee.createSession({
+        topic: body.topic || 'random',
+        lengthPreset: body.length_preset || 'medium',
+        voice,
+        requestId,
+      });
+      sendJson(res, 200, created);
+      return true;
+    }
+    const dicteeAudioMatch = pathname.match(/^\/api\/dictee\/sessions\/([^/]+)\/audio$/);
+    if (dicteeAudioMatch && (method === 'GET' || method === 'HEAD')) {
+      if (!dictee) throw Object.assign(new Error('dictee_unavailable'), { status: 503 });
+      const audioPath = dictee.getAudioPath(decodeURIComponent(dicteeAudioMatch[1]));
+      const stat = await fsp.stat(audioPath);
+      const total = stat.size;
+      const rangeHeader = String(req.headers.range || '').trim();
+      if (rangeHeader) {
+        const m = rangeHeader.match(/^bytes=(\d*)-(\d*)$/i);
+        if (!m || (!m[1] && !m[2])) {
+          res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+          res.end();
+          return true;
+        }
+        let start = m[1] ? Number(m[1]) : Math.max(0, total - Number(m[2]));
+        let end = m[1] && m[2] ? Number(m[2]) : (total - 1);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || end < start) {
+          res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+          res.end();
+          return true;
+        }
+        end = Math.min(total - 1, end);
+        const chunkLen = end - start + 1;
+        res.writeHead(206, {
+          'Content-Type': 'audio/mpeg',
+          'Accept-Ranges': 'bytes',
+          'Content-Range': `bytes ${start}-${end}/${total}`,
+          'Content-Length': chunkLen,
+          'Cache-Control': 'no-store',
+        });
+        if (method === 'HEAD') { res.end(); return true; }
+        const fh = await fsp.open(audioPath, 'r');
+        try {
+          const buf = Buffer.allocUnsafe(chunkLen);
+          await fh.read(buf, 0, chunkLen, start);
+          res.end(buf);
+        } finally {
+          await fh.close();
+        }
+        return true;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'audio/mpeg',
+        'Accept-Ranges': 'bytes',
+        'Content-Length': total,
+        'Cache-Control': 'no-store',
+      });
+      if (method === 'HEAD') { res.end(); return true; }
+      const fullBuf = await fsp.readFile(audioPath);
+      res.end(fullBuf);
+      return true;
+    }
+    const dicteeSubmitMatch = pathname.match(/^\/api\/dictee\/sessions\/([^/]+)\/submit$/);
+    if (dicteeSubmitMatch && method === 'POST') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!dictee) throw Object.assign(new Error('dictee_unavailable'), { status: 503 });
+      const body = await readJson(req, 12 * 1024 * 1024);
+      const graded = await dictee.submitAnswer(decodeURIComponent(dicteeSubmitMatch[1]), {
+        submissionType: body.submission_type || 'photo',
+        typedText: body.typed_text || '',
+        images: Array.isArray(body.images) ? body.images : [],
+        requestId,
+      });
+      sendJson(res, 200, graded);
+      return true;
+    }
+    const dicteeDetailMatch = pathname.match(/^\/api\/dictee\/sessions\/([^/]+)$/);
+    if (dicteeDetailMatch && method === 'GET') {
+      if (!dictee) throw Object.assign(new Error('dictee_unavailable'), { status: 503 });
+      sendJson(res, 200, dictee.getSession(decodeURIComponent(dicteeDetailMatch[1])));
       return true;
     }
 

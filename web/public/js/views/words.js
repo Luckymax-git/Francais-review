@@ -292,73 +292,27 @@ export class WordsView {
       );
     }
 
-    // L98 补充名词独立专区（完全解耦于主课程进度，可随时独立学习与按分类刷题）
-    let l98Card = null;
-    if (l98 && l98.total > 0) {
-      const selectedCat = this.cache.l98Category || 'all';
-      const showAllCats = Boolean(this.cache.l98ShowAllCats);
-      const activeCatEntry = selectedCat === 'all'
-        ? null
-        : (l98.categories || []).find((c) => c.name === selectedCat) || null;
-      const catNew = activeCatEntry ? activeCatEntry.unlearned : l98.new_available;
-      const catDue = activeCatEntry ? activeCatEntry.due : l98.due;
-      const catsToShow = showAllCats ? (l98.categories || []) : (l98.categories || []).slice(0, 8);
-      const l98NewOk = !allLocked && l98.unlocked && catNew > 0;
-      const l98DueOk = !allLocked && l98.unlocked && catDue > 0;
-      const l98MixOk = !allLocked && l98.unlocked && (catNew > 0 || catDue > 0);
-      const l98Start = (mode) => this.startSession(mode, {
-        scope: 'l98',
-        category: selectedCat === 'all' ? undefined : selectedCat,
-        discover: false,
-      });
-
-      l98Card = el('section', { class: 'card l98-box', 'aria-label': '补充名词专区' },
-        el('div', { class: 'row-between', style: 'gap:12px;flex-wrap:wrap' },
-          el('div', {},
-            el('div', { class: 'eyebrow' }, '独立词汇专区 · 第 98 课'),
-            el('h2', { style: 'font-size:19px;margin-top:2px' }, `生活补充名词（${l98.total} 词）`),
-            el('p', { class: 'muted tiny', style: 'margin-top:4px' },
-              '与主课程（L1–L9）完全隔离，独立使用 FSRS 与性数软反聚类算法，可随时按食物/厨具/家电等分类练习。'),
-          ),
-          el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
-            el('span', { class: 'badge' }, `已学 ${l98.introduced}/${l98.total}`),
-            el('span', { class: 'badge badge-ok' }, `已掌握 ${l98.mastered}`),
-            el('span', { class: `badge ${l98.due > 0 ? 'badge-l3' : ''}` }, `待复习 ${l98.due}`),
-          ),
+    // 第 97 课衣物颜色与第 98 课生活补充名词已统一移入「活动 → 词汇速背」（不与常规课程混背）。
+    const openDrillActivity = () => {
+      this.ctx.cache.activities = { ...(this.ctx.cache.activities || {}), activeId: 'drill' };
+      this.ctx.navigate('activities');
+    };
+    const l98Card = el('section', { class: 'card card-tight l98-box', 'aria-label': '词汇速背入口' },
+      el('div', { class: 'row-between', style: 'gap:12px;flex-wrap:wrap;align-items:center' },
+        el('div', {},
+          el('div', { class: 'eyebrow' }, '专项速背 · 第 97 & 98 课'),
+          el('div', { class: 'lesson-title', style: 'margin-top:2px' },
+            '第 97 课衣物颜色（81 词）与第 98 课补充名词（257 词）已移入「活动 → 词汇速背」'),
+          el('p', { class: 'muted tiny', style: 'margin-top:4px' },
+            '采用无记忆曲线两阶段中法听写速通模式，不与常规主课程（L1–L9）混背。'),
         ),
-        el('div', { class: 'pill-strip', role: 'group', 'aria-label': '补充名词分类筛选', style: 'margin-top:12px' },
-          el('button', {
-            type: 'button',
-            class: `pill-btn ${selectedCat === 'all' ? 'active' : ''}`,
-            onclick: () => { this.cache.l98Category = 'all'; this.renderDashboard(); },
-          }, `全部（${l98.total}）`),
-          ...catsToShow.map((cat) => el('button', {
-            type: 'button',
-            class: `pill-btn ${selectedCat === cat.name ? 'active' : ''}`,
-            onclick: () => { this.cache.l98Category = cat.name; this.renderDashboard(); },
-          }, `${cat.name}（${cat.introduced}/${cat.total}）`)),
-          (l98.categories || []).length > 8 ? el('button', {
-            type: 'button',
-            class: 'pill-btn',
-            onclick: () => { this.cache.l98ShowAllCats = !showAllCats; this.renderDashboard(); },
-          }, showAllCats ? '收起分类' : `展开全部分类（${l98.categories.length}）`) : null,
-        ),
-        el('div', { class: 'row', style: 'flex-wrap:wrap;gap:10px;margin-top:14px' },
-          el('button', {
-            class: 'btn btn-quiet', type: 'button', disabled: !l98NewOk,
-            onclick: () => l98Start('new'),
-          }, `学名词新词（${catNew}）`),
-          el('button', {
-            class: 'btn btn-quiet', type: 'button', disabled: !l98DueOk,
-            onclick: () => l98Start('review'),
-          }, `复习名词（${catDue}）`),
-          el('button', {
-            class: 'btn btn-primary', type: 'button', disabled: !l98MixOk,
-            onclick: () => l98Start('mixed'),
-          }, selectedCat === 'all' ? '补充名词混合练' : `练「${selectedCat}」`),
-        ),
-      );
-    }
+        el('button', {
+          class: 'btn btn-primary',
+          type: 'button',
+          onclick: openDrillActivity,
+        }, '前往词汇速背 →'),
+      ),
+    );
 
     const lockedLessons = bootstrap.learning_locked_lessons || [];
     const lockCard = lockedLessons.length ? el('div', { class: 'card card-tight' },
@@ -443,7 +397,7 @@ export class WordsView {
         ),
         !startable ? el('div', { class: 'toast-unlock', style: 'margin-top:8px' },
           el('span', { html: icon('check', 18) }),
-          el('span', {}, allLocked ? '当前所有课程已暂停学习，仍可使用活动练习。' : '主课程当前没有待学或到期单词，可练习下方补充名词专区或明日再来。'),
+          el('span', {}, allLocked ? '当前所有课程已暂停学习，仍可使用活动练习。' : '主课程当前没有待学或到期单词，可前往「活动」或明日再来。'),
         ) : null,
       ),
       triageCard,

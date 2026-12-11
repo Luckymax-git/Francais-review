@@ -120,6 +120,9 @@ export function createTtsService({
 
   const inFlight = new Map();
   const pendingWorker = new Map();
+  const WORKER_MAX_CONCURRENCY = 4;
+  let workerActive = 0;
+  const workerWaiters = [];
   let child = null;
   let rl = null;
   let seq = 0;
@@ -176,20 +179,44 @@ export function createTtsService({
     return child;
   }
 
-  function callWorker(payload) {
-    return new Promise((resolve, reject) => {
-      const proc = ensureWorker();
-      seq += 1;
-      const id = `tts_${seq}`;
-      const waitMs = Math.max(2000, (timeoutSec + 8) * 1000);
-      const timer = setTimeout(() => {
-        pendingWorker.delete(id);
-        try { proc.kill(); } catch { /* ignore */ }
-        reject(new Error('tts_worker_timeout'));
-      }, waitMs);
-      pendingWorker.set(id, { resolve, reject, timer });
-      proc.stdin.write(`${JSON.stringify({ id, ...payload })}\n`, 'utf8');
+  function acquireWorkerSlot() {
+    if (workerActive < WORKER_MAX_CONCURRENCY) {
+      workerActive += 1;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      workerWaiters.push(resolve);
     });
+  }
+
+  function releaseWorkerSlot() {
+    const next = workerWaiters.shift();
+    if (next) {
+      next();
+    } else {
+      workerActive = Math.max(0, workerActive - 1);
+    }
+  }
+
+  async function callWorker(payload) {
+    await acquireWorkerSlot();
+    try {
+      return await new Promise((resolve, reject) => {
+        const proc = ensureWorker();
+        seq += 1;
+        const id = `tts_${seq}`;
+        const waitMs = Math.max(2000, (timeoutSec + 8) * 1000);
+        const timer = setTimeout(() => {
+          pendingWorker.delete(id);
+          try { proc.kill(); } catch { /* ignore */ }
+          reject(new Error('tts_worker_timeout'));
+        }, waitMs);
+        pendingWorker.set(id, { resolve, reject, timer });
+        proc.stdin.write(`${JSON.stringify({ id, ...payload })}\n`, 'utf8');
+      });
+    } finally {
+      releaseWorkerSlot();
+    }
   }
 
   function resolveScope(rawScope, normalizedText) {

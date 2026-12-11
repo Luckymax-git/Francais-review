@@ -8,18 +8,23 @@ import crypto from 'node:crypto';
 import { comparisonKey, nfc, stripAccents, truncate } from './text.mjs';
 import { sameMultiset, shuffle } from './utils.mjs';
 import { nounAcceptedAnswers, elidesNoun } from './nouns.mjs';
-import { CLOTHING_DRILL_LESSON, SUPPLEMENTARY_NOUNS_LESSON, withTransaction } from './db.mjs';
+import {
+  CLOTHING_DRILL_LESSON, SUPPLEMENTARY_NOUNS_LESSON, buildSupplementaryNounFields, withTransaction,
+} from './db.mjs';
 
 export const DRILL_CATEGORIES = ['衣物', '颜色', '花纹材质和尺寸感觉'];
 
 const RULE_HINTS = {
-  noun_article: '衣物 · 必带正确性数冠词',
+  noun_article: '名词 · 必带正确性数冠词',
   color_pair: '颜色 · 必写阴阳性双式',
   color_single: '颜色 · 写单式（注意不变色/重音）',
   relaxed_phrase: '花纹/材质/尺寸 · 无需冠词、介词和阴阳性',
 };
 
 function ruleHintOf(item) {
+  if (item?.grading_rule === 'noun_article' && Number(item?.lesson_id || CLOTHING_DRILL_LESSON) === CLOTHING_DRILL_LESSON) {
+    return '衣物 · 必带正确性数冠词';
+  }
   return RULE_HINTS[item?.grading_rule] || '按要求拼写法语';
 }
 
@@ -160,7 +165,9 @@ function buildChineseAcceptedSet(item) {
       if (seg.trim()) rawParts.push(seg.trim());
     }
   }
-  const extra = ZH_SYNONYMS[Number(item.order)] || [];
+  const extra = Number(item.lesson_id || CLOTHING_DRILL_LESSON) === CLOTHING_DRILL_LESSON
+    ? (ZH_SYNONYMS[Number(item.order)] || [])
+    : [];
   for (const s of extra) rawParts.push(s);
 
   const accepted = new Set();
@@ -236,11 +243,12 @@ export function gradeDrillAnswer(item, rawInput) {
     }
     const bareKey = comparisonKey(item.lemma);
     if (rawKey === bareKey) {
+      const nounLabel = Number(item.lesson_id || CLOTHING_DRILL_LESSON) === SUPPLEMENTARY_NOUNS_LESSON ? '名词' : '衣物类';
       return {
         ...baseResult,
         correct: false,
         reason: 'missing_article',
-        message: `衣物类必须带正确冠词，例如：${item.answer_display}。`,
+        message: `${nounLabel}必须带正确冠词，例如：${item.answer_display}。`,
       };
     }
     if (elidesNoun(item.lemma, Boolean(item.h_aspire)) && /^l['’]/i.test(raw)) {
@@ -341,7 +349,43 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
     }
   }
 
-  function loadItems() {
+  function normalizeLessonId(raw) {
+    return Number(raw) === SUPPLEMENTARY_NOUNS_LESSON ? SUPPLEMENTARY_NOUNS_LESSON : CLOTHING_DRILL_LESSON;
+  }
+
+  function loadItems(lessonId = CLOTHING_DRILL_LESSON) {
+    const lid = normalizeLessonId(lessonId);
+    if (lid === SUPPLEMENTARY_NOUNS_LESSON) {
+      const seedItems = Array.isArray(content?.supplementaryNounsSeed?.items) ? content.supplementaryNounsSeed.items : [];
+      return seedItems.map((item, idx) => {
+        const order = Number(item.order) || (idx + 1);
+        const wordId = `supp-n98-${String(order).padStart(3, '0')}`;
+        const f = buildSupplementaryNounFields(item);
+        const senseZh = String(item.sense_zh || '').trim();
+        const zhSpeech = senseZh.split(/[，,、；;/]+/)[0].trim() || senseZh;
+        const category = String(item.category || '补充名词').trim();
+        return {
+          order,
+          word_id: wordId,
+          lesson_id: SUPPLEMENTARY_NOUNS_LESSON,
+          category,
+          sub_group: category,
+          lemma: f.lemma,
+          pos_raw: f.pos_raw,
+          gender: f.gender,
+          h_aspire: Boolean(f.h_aspire),
+          answer_display: f.answer_display,
+          sense_zh: senseZh,
+          fr_speech: f.answer_display,
+          zh_speech: zhSpeech,
+          accepted: f.accepted,
+          grading_rule: 'noun_article',
+          rule_hint: '名词 · 必带正确性数冠词',
+          note: f.h_aspire ? 'h aspiré（不省音）' : '',
+          in_l9: false,
+        };
+      });
+    }
     const seedItems = Array.isArray(content?.lesson97Seed?.items) ? content.lesson97Seed.items : [];
     return seedItems.map((item) => {
       const order = Number(item.order) || 0;
@@ -350,7 +394,7 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
         ...item,
         word_id: wordId,
         lesson_id: CLOTHING_DRILL_LESSON,
-        rule_hint: ruleHintOf(item),
+        rule_hint: ruleHintOf({ ...item, lesson_id: CLOTHING_DRILL_LESSON }),
       };
     });
   }
@@ -364,28 +408,55 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
     return map;
   }
 
-  function catalog() {
-    const items = loadItems();
+  function summarizeLesson(lid, cleared) {
+    const items = loadItems(lid);
+    let clearedCount = 0;
+    for (const item of items) {
+      if (cleared.has(item.word_id)) clearedCount += 1;
+    }
+    return {
+      id: lid,
+      title: lid === SUPPLEMENTARY_NOUNS_LESSON
+        ? (content?.supplementaryNounsSeed?.title || '第 98 课 · 生活补充名词')
+        : (content?.lesson97Seed?.title || '第 97 课 · 衣物颜色描述'),
+      subtitle: lid === SUPPLEMENTARY_NOUNS_LESSON
+        ? '21 个生活分类（蔬菜/水果/肉类/厨具/家电等）'
+        : '3 大分类（衣物/颜色/花纹材质和尺寸感觉，含第 9 课同类词）',
+      total: items.length,
+      cleared_total: clearedCount,
+      uncleared_total: items.length - clearedCount,
+    };
+  }
+
+  function catalog({ lessonId = CLOTHING_DRILL_LESSON } = {}) {
+    const lid = normalizeLessonId(lessonId);
+    const items = loadItems(lid);
     const cleared = clearedMap();
     const l98Row = db
       .prepare('SELECT learning_locked_at, learning_lock_reason FROM lessons WHERE id = ?')
       .get(SUPPLEMENTARY_NOUNS_LESSON);
 
-    const byCat = new Map(DRILL_CATEGORIES.map((c) => [c, { name: c, total: 0, cleared: 0, uncleared: 0 }]));
+    const catOrder = lid === CLOTHING_DRILL_LESSON
+      ? DRILL_CATEGORIES
+      : [...new Set(items.map((item) => item.category).filter(Boolean))];
+    const byCat = new Map(catOrder.map((c) => [c, { name: c, total: 0, cleared: 0, uncleared: 0 }]));
     let clearedTotal = 0;
 
     const enrichedItems = items.map((item) => {
       const cState = cleared.get(item.word_id) || null;
       const isCleared = Boolean(cState);
       if (isCleared) clearedTotal += 1;
-      const bucket = byCat.get(item.category);
-      if (bucket) {
-        bucket.total += 1;
-        if (isCleared) bucket.cleared += 1;
-        else bucket.uncleared += 1;
+      let bucket = byCat.get(item.category);
+      if (!bucket) {
+        bucket = { name: item.category, total: 0, cleared: 0, uncleared: 0 };
+        byCat.set(item.category, bucket);
       }
+      bucket.total += 1;
+      if (isCleared) bucket.cleared += 1;
+      else bucket.uncleared += 1;
       return {
         word_id: item.word_id,
+        lesson_id: item.lesson_id,
         order: item.order,
         category: item.category,
         sub_group: item.sub_group,
@@ -401,11 +472,19 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
       };
     });
 
+    const lessons = [
+      summarizeLesson(CLOTHING_DRILL_LESSON, cleared),
+      summarizeLesson(SUPPLEMENTARY_NOUNS_LESSON, cleared),
+    ];
+
     return {
-      lesson_id: CLOTHING_DRILL_LESSON,
-      title: content?.lesson97Seed?.title || '衣物、颜色与描述',
+      lesson_id: lid,
+      title: lid === SUPPLEMENTARY_NOUNS_LESSON
+        ? (content?.supplementaryNounsSeed?.title || '生活补充名词')
+        : (content?.lesson97Seed?.title || '衣物、颜色与描述'),
+      lessons,
       l98_locked: Boolean(l98Row?.learning_locked_at),
-      l98_lock_reason: l98Row?.learning_lock_reason || '第 98 课已上锁',
+      l98_lock_reason: l98Row?.learning_lock_reason || '第 98 课已移入「活动 · 词汇速背」模式，不与常规课程混背',
       total: enrichedItems.length,
       cleared_total: clearedTotal,
       uncleared_total: enrichedItems.length - clearedTotal,
@@ -451,6 +530,7 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
       : 100;
     return {
       session_id: session.id,
+      lesson_id: session.lesson_id,
       category: session.category,
       finish_reason: session.finish_reason,
       duration_ms: Math.max(0, Date.now() - session.started_at),
@@ -473,10 +553,14 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
     };
   }
 
-  function startSession({ category = 'all', count = 12, onlyUncleared = true, wordIds = null } = {}) {
+  function startSession({
+    lessonId = CLOTHING_DRILL_LESSON, category = 'all', count = 12, onlyUncleared = true, wordIds = null,
+  } = {}) {
     pruneSessions();
-    const allItems = loadItems();
-    const cat = DRILL_CATEGORIES.includes(category) ? category : 'all';
+    const lid = normalizeLessonId(lessonId);
+    const allItems = loadItems(lid);
+    const validCategories = new Set(allItems.map((item) => item.category));
+    const cat = validCategories.has(category) ? category : 'all';
     const cleared = clearedMap();
 
     let batch;
@@ -507,6 +591,7 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
 
     const session = {
       id: sessionId,
+      lesson_id: lid,
       category: cat,
       started_at: Date.now(),
       updated_at_ms: Date.now(),
@@ -525,15 +610,23 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
 
     logger?.info('drill.start', {
       module: 'drill',
-      data: { session_id: sessionId, category: cat, count: wordStates.length, only_uncleared: Boolean(onlyUncleared) },
+      data: {
+        session_id: sessionId, lesson_id: lid, category: cat,
+        count: wordStates.length, only_uncleared: Boolean(onlyUncleared),
+      },
     });
 
     return {
       session_id: sessionId,
+      lesson_id: lid,
       category: cat,
       target_streak: session.target_streak,
       words: batch.map((item) => ({
         word_id: item.word_id,
+        lesson_id: item.lesson_id,
+        lemma: item.lemma,
+        pos_raw: item.pos_raw,
+        gender: item.gender,
         category: item.category,
         sub_group: item.sub_group,
         answer_display: item.answer_display,
@@ -603,6 +696,7 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
     const payload = {
       question_id: questionId,
       word_id: w.word_id,
+      lesson_id: session.lesson_id,
       category: w.item.category,
       sub_group: w.item.sub_group,
       stage: w.stage,
@@ -735,18 +829,18 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
     return response;
   }
 
-  function resetProgress({ category = 'all' } = {}) {
-    const items = loadItems();
-    if (DRILL_CATEGORIES.includes(category)) {
-      const ids = items.filter((item) => item.category === category).map((item) => item.word_id);
-      if (ids.length) {
-        const placeholders = ids.map(() => '?').join(', ');
-        db.prepare(`DELETE FROM drill_cleared WHERE word_id IN (${placeholders})`).run(...ids);
-      }
-    } else {
-      db.exec('DELETE FROM drill_cleared');
+  function resetProgress({ lessonId = CLOTHING_DRILL_LESSON, category = 'all' } = {}) {
+    const lid = normalizeLessonId(lessonId);
+    const items = loadItems(lid);
+    const matching = (category && category !== 'all')
+      ? items.filter((item) => item.category === category)
+      : items;
+    const ids = matching.map((item) => item.word_id);
+    if (ids.length) {
+      const placeholders = ids.map(() => '?').join(', ');
+      db.prepare(`DELETE FROM drill_cleared WHERE word_id IN (${placeholders})`).run(...ids);
     }
-    return catalog();
+    return catalog({ lessonId: lid });
   }
 
   return {

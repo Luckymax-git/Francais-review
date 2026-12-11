@@ -1118,6 +1118,35 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 23,
+    // 文章听写（Dictée）：短文、三段式音频路径、多模态识别文本、百分制成绩与五维批改详情。
+    sql: `
+      CREATE TABLE IF NOT EXISTS dictee_sessions (
+        id TEXT PRIMARY KEY,
+        topic TEXT NOT NULL DEFAULT 'random',
+        length_preset TEXT NOT NULL DEFAULT 'medium',
+        title TEXT NOT NULL DEFAULT '',
+        passage_fr TEXT NOT NULL,
+        passage_zh TEXT NOT NULL DEFAULT '',
+        sentences_json TEXT NOT NULL DEFAULT '[]',
+        target_words_json TEXT NOT NULL DEFAULT '[]',
+        out_of_scope_json TEXT NOT NULL DEFAULT '[]',
+        audio_file TEXT NOT NULL DEFAULT '',
+        audio_duration_ms INTEGER NOT NULL DEFAULT 0,
+        voice TEXT NOT NULL DEFAULT 'denise',
+        status TEXT NOT NULL DEFAULT 'ready',
+        submission_type TEXT,
+        typed_text TEXT,
+        recognized_text TEXT,
+        score INTEGER,
+        grade_json TEXT,
+        created_at TEXT NOT NULL,
+        graded_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_dictee_sessions_created ON dictee_sessions(created_at DESC);
+    `,
+  },
 ];
 
 export const XV1_KNOWN_INTRODUCED_AT = '2026-01-01T00:00:00.000Z';
@@ -1927,6 +1956,7 @@ export function exportAll(db) {
     'activity_items', 'activity_attempts', 'activity_seen', 'activity_configs',
     'activity_batches', 'import_batches', 'llm_cache', 'session_plans',
     'micro_sprint_sessions', 'activity_buffer', 'activity_generation_runs',
+    'drill_cleared', 'dictee_sessions',
   ];
   const out = { version: 1, exported_at: nowIso(), tables: {} };
   for (const table of tables) out.tables[table] = db.prepare(`SELECT * FROM ${table}`).all();
@@ -1943,6 +1973,7 @@ export function importAll(db, payload) {
     'activity_items', 'activity_attempts', 'activity_seen', 'activity_configs',
     'activity_batches', 'import_batches', 'llm_cache', 'settings', 'session_plans',
     'micro_sprint_sessions', 'activity_buffer', 'activity_generation_runs',
+    'drill_cleared', 'dictee_sessions',
   ];
   withTransaction(db, () => {
     for (const table of allowed) {
@@ -2373,7 +2404,7 @@ export function lockLesson98ForDrill(db) {
         learning_lock_reason = COALESCE(learning_lock_reason, ?),
         learning_locked_by = COALESCE(learning_locked_by, ?)
     WHERE id = ?
-  `).run(now, '暂锁第 98 课，专注第 97 课词汇速背', 'l97_drill', SUPPLEMENTARY_NOUNS_LESSON);
+  `).run(now, '第 98 课已移入「活动 · 词汇速背」模式，不与常规课程混背', 'l97_drill', SUPPLEMENTARY_NOUNS_LESSON);
   return { locked: res.changes > 0 };
 }
 

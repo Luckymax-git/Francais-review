@@ -1,9 +1,11 @@
-/** 活动栏目：目录页（介词填空 / 量词填空）与各自子活动视图。 */
+/** 活动栏目：目录页（介词填空 / 量词填空 / 词汇速背 / 文章听写 Dictée）与各自子活动视图。 */
 import { get, post } from '../api.js';
 import { el, icon, pageHead, emptyState, errorBox, toast, setBusy } from '../ui.js';
 import { attachSoftKeyboard } from '../keyboard.js';
 import { renderAudioBar, stopActiveAudio, clearPrimaryAudio } from '../audio.js';
 import { renderDiffView, createTypeToConfirm } from '../diff.js';
+import { DrillView } from './drill.js';
+import { DicteeView } from './dictee.js';
 
 const FRENCH_ATTRS = {
   lang: 'fr', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', autocomplete: 'off',
@@ -34,6 +36,18 @@ const ACTIVITY_META = {
     correctHead: '量词填对了',
     kbdLabel: 'î é ê 字符',
   },
+  drill: {
+    id: 'drill',
+    title: '词汇速背 · 第 97 & 98 课',
+    badge: '速背',
+    shortDesc: '先预览 10–15 词预生成中法音频，再通过两阶段高强度听写通关，脱离记忆曲线。',
+  },
+  dictee: {
+    id: 'dictee',
+    title: '文章听写（Dictée）',
+    badge: '听写',
+    shortDesc: '全词表生文（≤5% 超纲）→ 三段式单文件朗读 → 手写拍照 Gemini 4 批改打分。',
+  },
 };
 
 function metaOf(id) {
@@ -54,11 +68,13 @@ function bufferStatusBadge(buffer) {
 export class ActivitiesView {
   constructor(ctx) {
     this.ctx = ctx;
-    this.cache = ctx.cache.activities ||= { activeId: null, directory: null, byId: {} };
+    this.cache = ctx.cache.activities ||= { activeId: null, directory: null, byId: {}, extras: {} };
     if (!this.cache.byId) this.cache.byId = {};
+    if (!this.cache.extras) this.cache.extras = {};
     this.container = null;
     this.busy = false;
     this.keyHandler = null;
+    this.activeSubView = null;
   }
 
   activeId() {
@@ -76,6 +92,10 @@ export class ActivitiesView {
     this.keyHandler = (event) => this.onKeydown(event);
     document.addEventListener('keydown', this.keyHandler);
     const active = this.activeId();
+    if (active === 'drill' || active === 'dictee') {
+      await this.openActivity(active);
+      return;
+    }
     if (active) {
       const state = this.sub(active);
       if (state.item) {
@@ -90,27 +110,46 @@ export class ActivitiesView {
     await this.loadDirectory();
   }
 
+  teardownSubView() {
+    if (this.activeSubView?.unmount) {
+      this.activeSubView.unmount();
+    }
+    this.activeSubView = null;
+  }
+
   unmount() {
     if (this.keyHandler) document.removeEventListener('keydown', this.keyHandler);
     this.stopPolling();
+    this.teardownSubView();
     stopActiveAudio();
     clearPrimaryAudio();
   }
 
   async loadDirectory() {
     try {
-      const { data } = await get('/api/activities');
-      if (Array.isArray(data?.activities)) {
-        this.cache.directory = data.activities;
-        if (!this.activeId() && this.container?.isConnected) this.renderDirectory();
+      const [actRes, drillRes, dicteeRes] = await Promise.all([
+        get('/api/activities').catch(() => null),
+        get('/api/drill/catalog?lesson_id=97').catch(() => null),
+        get('/api/dictee/sessions?limit=5').catch(() => null),
+      ]);
+      if (Array.isArray(actRes?.data?.activities)) {
+        this.cache.directory = actRes.data.activities;
       }
+      if (drillRes?.data) {
+        this.cache.extras.drill = drillRes.data;
+      }
+      if (dicteeRes?.data) {
+        this.cache.extras.dictee = dicteeRes.data;
+      }
+      if (!this.activeId() && this.container?.isConnected) this.renderDirectory();
     } catch {
-      // 目录刷新失败时保留 bootstrap 快照，不阻塞页面。
+      // 目录刷新失败时保留快照，不阻塞页面。
     }
   }
 
   renderDirectory() {
     this.stopPolling();
+    this.teardownSubView();
     const list = (this.cache.directory && this.cache.directory.length)
       ? this.cache.directory
       : (this.ctx.state.bootstrap?.activities || [
@@ -150,6 +189,62 @@ export class ActivitiesView {
       );
     });
 
+    const drillExtra = this.cache.extras?.drill;
+    const drillLessons = drillExtra?.lessons || [];
+    const l97Stat = drillLessons.find((l) => l.id === 97);
+    const l98Stat = drillLessons.find((l) => l.id === 98);
+    const drillMetaText = (l97Stat && l98Stat)
+      ? `第 97 课 ${l97Stat.cleared_total}/${l97Stat.total} · 第 98 课 ${l98Stat.cleared_total}/${l98Stat.total}`
+      : '第 97 课 81 词 · 第 98 课 257 词';
+    cards.push(el('article', { class: 'card activity-dir-card', 'data-activity-id': 'drill' },
+      el('div', { class: 'row-between' },
+        el('div', { class: 'row', style: 'gap:8px;align-items:center' },
+          el('span', { class: 'badge badge-l2' }, ACTIVITY_META.drill.badge),
+          el('h2', { style: 'font-size:20px;margin:0' }, ACTIVITY_META.drill.title),
+        ),
+        el('span', { class: 'badge badge-ok' }, '双课速背'),
+      ),
+      el('p', { class: 'muted small', style: 'margin-top:10px;line-height:1.6' }, ACTIVITY_META.drill.shortDesc),
+      el('div', { class: 'activity-dir-meta tiny muted', style: 'margin-top:14px' }, drillMetaText),
+      el('div', { class: 'actions', style: 'margin-top:16px' },
+        el('span', { class: 'spacer' }),
+        el('button', {
+          class: 'btn btn-primary',
+          type: 'button',
+          onclick: () => this.openActivity('drill'),
+        },
+        el('span', { html: icon('play', 16), 'aria-hidden': 'true' }),
+        '进入速背'),
+      ),
+    ));
+
+    const dicteeExtra = this.cache.extras?.dictee;
+    const dicteeSessions = dicteeExtra?.sessions || [];
+    const dicteeMetaText = dicteeExtra
+      ? `历史听写 ${dicteeSessions.length} 篇${dicteeExtra.llm_available ? '' : '（需配置 Gemini Key）'}`
+      : '支持手写拍照传图 / Ctrl+V 粘贴打分';
+    cards.push(el('article', { class: 'card activity-dir-card', 'data-activity-id': 'dictee' },
+      el('div', { class: 'row-between' },
+        el('div', { class: 'row', style: 'gap:8px;align-items:center' },
+          el('span', { class: 'badge badge-l3' }, ACTIVITY_META.dictee.badge),
+          el('h2', { style: 'font-size:20px;margin:0' }, ACTIVITY_META.dictee.title),
+        ),
+        el('span', { class: 'badge badge-l1' }, 'Gemini 4'),
+      ),
+      el('p', { class: 'muted small', style: 'margin-top:10px;line-height:1.6' }, ACTIVITY_META.dictee.shortDesc),
+      el('div', { class: 'activity-dir-meta tiny muted', style: 'margin-top:14px' }, dicteeMetaText),
+      el('div', { class: 'actions', style: 'margin-top:16px' },
+        el('span', { class: 'spacer' }),
+        el('button', {
+          class: 'btn btn-primary',
+          type: 'button',
+          onclick: () => this.openActivity('dictee'),
+        },
+        el('span', { html: icon('play', 16), 'aria-hidden': 'true' }),
+        '进入听写'),
+      ),
+    ));
+
     this.container.replaceChildren(el('div', { class: 'page' },
       pageHead({
         eyebrow: '活动',
@@ -161,7 +256,18 @@ export class ActivitiesView {
 
   async openActivity(id) {
     this.stopPolling();
+    this.teardownSubView();
     this.cache.activeId = id;
+    if (id === 'drill') {
+      this.activeSubView = new DrillView(this.ctx, { onBack: () => this.backToDirectory() });
+      await this.activeSubView.mount(this.container);
+      return;
+    }
+    if (id === 'dictee') {
+      this.activeSubView = new DicteeView(this.ctx, { onBack: () => this.backToDirectory() });
+      await this.activeSubView.mount(this.container);
+      return;
+    }
     const state = this.sub(id);
     if (state.item) {
       await this.loadPool(id, { render: false });
@@ -175,6 +281,7 @@ export class ActivitiesView {
 
   backToDirectory() {
     this.stopPolling();
+    this.teardownSubView();
     this.cache.activeId = null;
     this.renderDirectory();
     this.loadDirectory();
@@ -651,7 +758,8 @@ export class ActivitiesView {
 
   onKeydown(event) {
     if (!this.container?.isConnected) return;
-    if (!this.activeId()) return;
+    const active = this.activeId();
+    if (!active || active === 'drill' || active === 'dictee') return;
     if (event.defaultPrevented) return;
     const target = event.target;
     const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;

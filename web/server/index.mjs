@@ -17,6 +17,7 @@ import { createRouter } from './api.mjs';
 import { verifyRuntime } from './runtime-check.mjs';
 import { createTtsService } from './tts.mjs';
 import { createDrillService } from './drill.mjs';
+import { createDicteeService } from './dictee.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(__dirname, '..');
@@ -81,6 +82,7 @@ const llm = createLLM({
 const tts = createTtsService({ dataDir: config.dataDir, webRoot: WEB_ROOT, logger, env: process.env });
 const services = createServices({ content, db, logger, llm, secrets, tts, timeZone: config.timeZone });
 const drill = createDrillService({ db, content, logger });
+const dictee = createDicteeService({ db, content, llm, tts, logger, dataDir: config.dataDir });
 const admin = createAdminService({ db, content, services, logger, llm, timeZone: config.timeZone });
 admin.resumeAutoEnrichment?.();
 setImmediate(() => {
@@ -88,7 +90,7 @@ setImmediate(() => {
     logger.warn('admin.verb.backfill.fail', { module: 'admin', data: { error: String(error.message || error) } });
   });
 });
-const router = createRouter({ services, admin, content, db, logger, llm, tts, drill, config });
+const router = createRouter({ services, admin, content, db, logger, llm, tts, drill, dictee, config });
 
 const server = http.createServer((req, res) => {
   router.handler(req, res).catch((error) => {
