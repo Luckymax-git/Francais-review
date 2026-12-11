@@ -11,7 +11,7 @@ import path from 'node:path';
 export const DICTEE_AUDIO_CONFIG = {
   part1SentenceGapMs: 750,
   partGapMs: 2800,
-  wordGapMs: 480,
+  wordGapMs: 320,
   beforePunctGapMs: 360,
   afterPunctGapMs: 650,
   sentenceRepeatGapMs: 3200,

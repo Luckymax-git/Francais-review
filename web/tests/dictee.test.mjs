@@ -199,6 +199,8 @@ test('纯 JS MPEG 帧解析与三段式听写 MP3 无损拼接：帧边界严密
   assert.equal(extracted.buffer.length, 5 * 144);
   assert.equal(extracted.durationMs, 120);
 
+  assert.equal(DICTEE_AUDIO_CONFIG.wordGapMs, 320);
+
   const silence = makeSilentFrames(480, extracted.headerInfo);
   assert.equal(silence.frameCount, 20);
   assert.equal(silence.buffer.length, 20 * 144);
