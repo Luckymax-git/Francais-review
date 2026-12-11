@@ -17,8 +17,10 @@ import { createLLM } from '../server/llm.mjs';
 import { createTtsService } from '../server/tts.mjs';
 import { createRouter } from '../server/api.mjs';
 import {
-  DICTEE_AUDIO_CONFIG, FRENCH_PUNCTUATION_SPEECH, extractMpegFrames,
-  makeSilentFrames, synthesizeDicteeAudio, tokenizeDicteeSentence,
+  DICTEE_AUDIO_CONFIG, DICTEE_ANNOUNCEMENTS, FRENCH_PUNCTUATION_SPEECH,
+  FRENCH_FINAL_PUNCTUATION_SPEECH, extractMpegFrames, makeSilentFrames,
+  segmentWordsIntoRhythmicGroups, splitDicteeSentenceIntoUnits,
+  synthesizeDicteeAudio, tokenizeDicteeSentence,
 } from '../server/dictee-audio.mjs';
 import { createDicteeService, MAX_OUT_OF_SCOPE_WORDS } from '../server/dictee.mjs';
 
@@ -192,6 +194,49 @@ test('第 2 段逐词拆分与标点彻底隔离：保留省音与连字符词�
   ]);
 });
 
+test('第 2 段法语意群节奏分段：à / en / de / un / sa 等功能词不孤立成词，对齐 S9 真人听写分段', () => {
+  const s9Sentences = [
+    'Les soldes d’hiver sont là !',
+    'Marie a beaucoup de goût pour la mode et elle va au centre commercial avec sa mère.',
+    "Dans le premier magasin, elle trouve un joli jean bleu en promotion, mais elle n'a pas de chance : il n'est pas disponible en sa taille.",
+    'À côté, dans la boutique de chaussures, Marie achète des bottes noires.',
+    'Marie est très contente de ses achats !',
+  ];
+
+  const allGroups = [];
+  const allUnits = [];
+  for (let i = 0; i < s9Sentences.length; i += 1) {
+    const units = splitDicteeSentenceIntoUnits(s9Sentences[i], { isLastSentence: i === s9Sentences.length - 1 });
+    assert.ok(units.length >= 1);
+    for (const u of units) {
+      allUnits.push(u);
+      for (const g of u.groups) {
+        allGroups.push(g);
+        assert.ok(g.length >= 2, `意群不得退化为单音节/孤立单字：${JSON.stringify(g)}`);
+      }
+    }
+  }
+
+  const groupTexts = allGroups.map((g) => g.join(' ').toLowerCase());
+  for (const phrase of ['beaucoup de goût', 'pour la mode', 'au centre commercial', 'en promotion', 'pas de chance', 'en sa taille', 'à côté', 'de ses achats']) {
+    assert.ok(groupTexts.some((t) => t.includes(phrase)), `核心短语「${phrase}」应保持连读意群不被拆断，实际意群：${JSON.stringify(groupTexts)}`);
+  }
+
+  // 非最后分句的非逗号结尾意群使用逗号后缀以触发法语延续升调
+  const multiGroupUnit = allUnits.find((u) => u.groups.length >= 2 && u.endPunct === '.');
+  assert.ok(multiGroupUnit);
+  assert.ok(multiGroupUnit.groupSpeeches[0].endsWith(','), '意群中间段应带逗号触发延续升调');
+
+  // 末句末分句标点应带 final 提示
+  const lastUnit = allUnits[allUnits.length - 1];
+  assert.equal(lastUnit.endPunct, '!');
+  assert.equal(lastUnit.endPunctSpeech, FRENCH_FINAL_PUNCTUATION_SPEECH['!']);
+
+  // 短句独立测试与边界保护
+  assert.deepEqual(segmentWordsIntoRhythmicGroups(['à']), [['à']]);
+  assert.deepEqual(segmentWordsIntoRhythmicGroups(['Il', 'va', 'à', 'Paris']), [['Il', 'va', 'à', 'Paris']]);
+});
+
 test('纯 JS MPEG 帧解析与三段式听写 MP3 无损拼接：帧边界严密、独立读标点且缓存有界', async () => {
   const sampleMp3 = makeFakeEdgeMp3(5);
   const extracted = extractMpegFrames(sampleMp3);
@@ -224,14 +269,20 @@ test('纯 JS MPEG 帧解析与三段式听写 MP3 无损拼接：帧边界严密
     assert.equal(reExtracted.buffer.length, outBytes.length, '全部输出字节都应是合法 MPEG 帧');
     assert.ok(synthRes.durationMs >= 15_000, '三段加第 2 段每句两遍与停顿总时长应明显高于单次全文');
 
-    // 验证第 2 段的词和标点全部以 scope=word、tier=normal 独立合成（绝未合入整句避免连诵）
+    // 验证开篇提示 + 第 1 段常速整句 + 第 2 段 dictee(-10%) 节奏组 + 独立标点合成
     const wordSynths = env.ttsCalls.filter((c) => c.scope === 'word');
-    const sentSynths = env.ttsCalls.filter((c) => c.scope === 'sentence');
-    assert.equal(sentSynths.length, 2, '第 1 段两句各合成一次（第 3 段直接复用帧缓冲不重复调 TTS）');
+    const sentNormalSynths = env.ttsCalls.filter((c) => c.scope === 'sentence' && c.tier === 'normal');
+    const sentDicteeSynths = env.ttsCalls.filter((c) => c.scope === 'sentence' && c.tier === 'dictee');
+    assert.equal(sentNormalSynths.length, 2, '第 1 段两句各合成一次（第 3 段直接复用帧缓冲不重复调 TTS）');
+    assert.equal(sentDicteeSynths.length, 2, '第 2 段按节奏组以 dictee(-10%) 档位合成');
+    assert.ok(wordSynths.some((c) => c.text === DICTEE_ANNOUNCEMENTS.title));
+    assert.ok(wordSynths.some((c) => c.text === DICTEE_ANNOUNCEMENTS.part1));
+    assert.ok(wordSynths.some((c) => c.text === DICTEE_ANNOUNCEMENTS.part2));
+    assert.ok(wordSynths.some((c) => c.text === DICTEE_ANNOUNCEMENTS.part3));
     assert.ok(wordSynths.some((c) => c.text === 'point'));
-    assert.ok(wordSynths.some((c) => c.text === "point d'interrogation"));
-    assert.ok(wordSynths.some((c) => c.text === 'manteau'));
-    assert.ok(wordSynths.every((c) => c.tier === 'normal'), '第 2 段单词必须保持 1.0x 正常语速');
+    assert.ok(wordSynths.some((c) => c.text === "point d'interrogation final"));
+    assert.equal(wordSynths.some((c) => c.text === 'un' || c.text === 'le'), false, '绝不再拆出孤立冠词/功能词单独合成');
+    assert.ok(wordSynths.every((c) => c.tier === 'normal'), '提示语与标点保持 normal 语速');
 
     // 校验有界缓存清理（maxCachedFiles = 2）
     await synthesizeDicteeAudio({

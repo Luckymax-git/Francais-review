@@ -334,7 +334,7 @@ export class DicteeView {
           el('div', { class: 'eyebrow' }, 'AI 听写工坊 · 全词表出文（≤ 5% 超纲）'),
           el('h2', { style: 'font-size:20px;margin-top:4px' }, '生成三段式标准法语听写'),
           el('p', { class: 'muted tiny', style: 'margin-top:4px' },
-            '从 L1–L9 + L97 + L98 词库抽 25–40 词由 Gemini 4 / DeepSeek 编写短文；音频已合并为「①常速全文 → ②逐词断连诵含标点读两遍 → ③常速全文」单文件。'),
+            '从 L1–L9 + L97 + L98 词库抽 25–40 词由 Gemini 4 / DeepSeek 编写短文；音频已合并为「①常速全文 → ②按法语意群清晰分段读两遍含标点 → ③常速全文」单文件。'),
         ),
         meta?.llm_mode === 'mock' ? el('span', { class: 'badge badge-l2' }, '模拟模式 (LLM_MOCK)') : null,
       ),
@@ -402,7 +402,7 @@ export class DicteeView {
         ),
       ),
       el('div', { class: 'dictee-structure-hint small muted', style: 'margin-top:8px' },
-        '音频结构：① 正常语速朗读全文 → ② 逐词常速（无跨词连诵）+ 独立读标点，每句朗读两遍 → ③ 正常语速重读全文。'),
+        '音频结构：① 正常语速朗读全文 → ② 按法语意群/节奏组清晰分段朗读（每段两遍，含标点播报与书写停顿）→ ③ 正常语速重读全文。'),
       session.audio_url ? audioEl : el('p', { class: 'muted small' }, '本篇暂无可用音频'),
     );
 

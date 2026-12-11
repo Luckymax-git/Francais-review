@@ -14,6 +14,7 @@ web/data/.master.key
 *.mobileprovision
 
 # 大型 TTS 模型、音频缓存与 Python 虚拟环境
+/*.mp3
 web/data/audio_cache/
 web/data/tts_models/
 web/.tts-venv/

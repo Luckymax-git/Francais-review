@@ -84,7 +84,7 @@ def get_piper_voice(model_path: str):
 async def synth_edge(text: str, voice: str, tier: str, out_path: str, timeout_sec: float):
     import edge_tts
 
-    rate = "-20%" if tier == "slow" else "+0%"
+    rate = "-20%" if tier == "slow" else ("-10%" if tier == "dictee" else "+0%")
     out_file = Path(out_path)
     out_file.parent.mkdir(parents=True, exist_ok=True)
     tmp_file = out_file.with_name(f"{out_file.name}.{threading.get_ident()}.tmp")
@@ -102,7 +102,7 @@ def synth_piper(text: str, tier: str, out_path: str, model_path: str):
         raise FileNotFoundError(f"piper_model_missing:{model_path}")
     with _PIPER_LOCK:
         voice = get_piper_voice(model_path)
-        length_scale = 1.25 if tier == "slow" else 1.0
+        length_scale = 1.25 if tier == "slow" else (1.12 if tier == "dictee" else 1.0)
         out_file = Path(out_path)
         out_file.parent.mkdir(parents=True, exist_ok=True)
         tmp_file = out_file.with_name(f"{out_file.name}.{threading.get_ident()}.wav.tmp")
@@ -141,7 +141,8 @@ def handle_request(req: dict) -> dict:
     req_id = req.get("id")
     text = str(req.get("text") or "").strip()
     voice = str(req.get("voice") or "fr-FR-DeniseNeural")
-    tier = "slow" if req.get("tier") == "slow" else "normal"
+    raw_tier = str(req.get("tier") or "normal").strip().lower()
+    tier = raw_tier if raw_tier in ("normal", "slow", "dictee") else "normal"
     out_edge = str(req.get("out_edge") or "")
     out_piper = str(req.get("out_piper") or "")
     piper_model = str(req.get("piper_model") or "")

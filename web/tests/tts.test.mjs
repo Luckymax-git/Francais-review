@@ -65,6 +65,7 @@ test('TTS 缓存、单飞去重与降级升级机制', async () => {
     assert.equal(resolveVoice('vivienne').id, 'denise');
     assert.equal(resolveVoice('unknown').id, 'denise');
     assert.equal(resolveTier('slow'), 'slow');
+    assert.equal(resolveTier('dictee'), 'dictee');
     assert.equal(resolveTier('other'), 'normal');
 
     for (const voice of tts.status().voices) {

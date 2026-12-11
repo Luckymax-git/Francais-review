@@ -48,7 +48,7 @@ export function normalizeChineseForSpeech(rawText) {
     .trim();
 }
 
-export const TTS_TIERS = ['normal', 'slow'];
+export const TTS_TIERS = ['normal', 'slow', 'dictee'];
 
 export function resolveVoice(raw) {
   const key = String(raw || 'denise').trim().toLowerCase();
@@ -56,7 +56,10 @@ export function resolveVoice(raw) {
 }
 
 export function resolveTier(raw) {
-  return String(raw || '').trim().toLowerCase() === 'slow' ? 'slow' : 'normal';
+  const k = String(raw || '').trim().toLowerCase();
+  if (k === 'slow') return 'slow';
+  if (k === 'dictee') return 'dictee';
+  return 'normal';
 }
 
 export function cacheKeyFor({ voiceId, tier, text }) {
