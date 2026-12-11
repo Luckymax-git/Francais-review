@@ -10,6 +10,7 @@ import { normalizeKey, truncate } from './text.mjs';
 import { createPrioritySemaphore, retryableHttpStatus } from './llm-policy.mjs';
 import { localDate } from './db.mjs';
 import { POSSESSIVE_SEED_CONTEXT } from './possessive.mjs';
+import { createProxyFetch } from './proxy-fetch.mjs';
 
 const PROMPT_VERSION = 'v9.0-activity-2026-11';
 const ENRICH_PROMPT_VERSION = 'v7.3-enrich-2026-11';
@@ -67,9 +68,10 @@ function validateFreeWriteSchema(data) {
 }
 
 export function createLLM({
-  db, logger, env = process.env, fetchImpl = fetch, timeZone = 'Asia/Shanghai',
+  db, logger, env = process.env, fetchImpl = null, timeZone = 'Asia/Shanghai',
   resolveKey = null, resolveProviderKey = null,
 } = {}) {
+  const effectiveFetch = fetchImpl || createProxyFetch({ env, logger });
   const envGeminiKey = env.GEMINI_API_KEY || env.LLM_API_KEY || env.OPENAI_API_KEY || '';
   const envDeepSeekKey = env.DEEPSEEK_API_KEY || '';
 
@@ -346,7 +348,7 @@ export function createLLM({
               attempt, max_attempts: maxAttempts, concurrency: semaphore.stats(),
             },
           });
-          const response = await fetchImpl(`${cfg.baseUrl}/chat/completions`, {
+          const response = await effectiveFetch(`${cfg.baseUrl}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
             body: JSON.stringify(body),
@@ -1309,9 +1311,10 @@ ${candidateText || '（无）'}`,
   async function testConnection({ provider = null, requestId, sessionId } = {}) {
     const target = (provider === 'gemini' || provider === 'deepseek') ? provider : activeProvider();
     const cfg = providerConfigs[target];
-    if (mock) return { ok: true, mock: true, provider: target, model: cfg.model, latency_ms: 0 };
+    const proxy = effectiveFetch.inspectProxy?.(cfg.baseUrl) || null;
+    if (mock) return { ok: true, mock: true, provider: target, model: cfg.model, proxy, latency_ms: 0 };
     if (!keyForProvider(target)) {
-      return { ok: false, provider: target, model: cfg.model, error_type: 'not_configured', latency_ms: 0 };
+      return { ok: false, provider: target, model: cfg.model, proxy, error_type: 'not_configured', latency_ms: 0 };
     }
     const started = Date.now();
     try {
@@ -1321,17 +1324,27 @@ ${candidateText || '（无）'}`,
         requestId,
         sessionId,
         maxTokens: 40,
-        timeout: 8000,
+        timeout: 15_000,
+        maxAttempts: 1,
         expectJson: true,
         provider: target,
       });
-      return { ok: true, provider: target, model: cfg.model, latency_ms: Date.now() - started };
+      return { ok: true, provider: target, model: cfg.model, proxy, latency_ms: Date.now() - started };
     } catch (error) {
+      const errType = String(error.message || 'llm_failed').slice(0, 80);
+      let hint = '';
+      if (errType === 'llm_timeout' && target === 'gemini') {
+        hint = proxy
+          ? `已走代理 ${proxy} 仍超时，请检查代理节点是否可连通 generativelanguage.googleapis.com`
+          : '直连 Gemini 超时且未检测到系统代理，请开启系统代理或设置 HTTPS_PROXY';
+      }
       return {
         ok: false,
         provider: target,
         model: cfg.model,
-        error_type: String(error.message || 'llm_failed').slice(0, 80),
+        proxy,
+        error_type: errType,
+        ...(hint ? { hint } : {}),
         latency_ms: Date.now() - started,
       };
     }

@@ -224,8 +224,11 @@ export class SettingsView {
       const { data } = await post('/api/llm/test', payload);
       this.ctx.state.bootstrap.llm = data.llm;
       const used = data.provider === 'deepseek' ? 'DeepSeek' : data.provider === 'gemini' ? 'Gemini' : label;
-      if (data.ok) toast(`${used} 连接成功${data.mock ? '（模拟模式）' : ''} · ${data.latency_ms ?? 0} ms`, { type: 'ok' });
-      else toast(`${used} 连接失败：${data.error_type || 'unknown'}`, { type: 'err', timeout: 5000 });
+      if (data.ok) {
+        toast(`${used} 连接成功${data.mock ? '（模拟模式）' : ''}${data.proxy ? ' · 已自动走代理' : ''} · ${data.latency_ms ?? 0} ms`, { type: 'ok' });
+      } else {
+        toast(`${used} 连接失败：${data.error_type || 'unknown'}${data.hint ? `（${data.hint}）` : ''}`, { type: 'err', timeout: 7500 });
+      }
       this.render();
     } catch (error) {
       toast(error.message, { type: 'err' });

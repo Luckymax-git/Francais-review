@@ -213,12 +213,13 @@ export function createDicteeService({
       voice: row.voice || 'denise',
       status: row.status,
       out_of_scope_count: outOfScope.length,
+      out_of_scope: outOfScope,
       created_at: row.created_at,
       graded_at: row.graded_at || null,
     };
 
     if (!isGraded) {
-      // 未提交答案前严格隐藏标准原文与译文，确保听写效果
+      // 未提交答案前严格隐藏标准原文与译文，确保听写效果；超纲词清单提前给学习者预习拼写
       return base;
     }
 
@@ -228,7 +229,6 @@ export function createDicteeService({
       passage_zh: row.passage_zh,
       sentences,
       target_words: targetWords,
-      out_of_scope: outOfScope,
       submission_type: row.submission_type,
       typed_text: row.typed_text || '',
       recognized_text: row.recognized_text || '',
@@ -295,8 +295,13 @@ export function createDicteeService({
   function matchOutOfScopeGlossary(unknownTokens, glossaryList) {
     const zhMap = new Map();
     for (const entry of Array.isArray(glossaryList) ? glossaryList : []) {
-      const k = String(entry?.word || '').trim().toLowerCase();
-      if (k && entry?.zh) zhMap.set(k, String(entry.zh).trim());
+      const zh = String(entry?.zh || '').trim();
+      const rawWord = String(entry?.word || '').trim().toLowerCase();
+      if (!rawWord || !zh) continue;
+      zhMap.set(rawWord, zh);
+      for (const tok of tokenizeFrench(rawWord)) {
+        if (tok && !zhMap.has(tok)) zhMap.set(tok, zh);
+      }
     }
     return unknownTokens.map((tok) => ({
       word: tok,

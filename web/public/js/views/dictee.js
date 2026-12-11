@@ -382,6 +382,7 @@ export class DicteeView {
 
   renderActiveSessionCard(session) {
     const isGraded = session.status === 'graded';
+    const glossary = Array.isArray(session.out_of_scope) ? session.out_of_scope : [];
     const audioEl = el('audio', {
       controls: true,
       preload: 'metadata',
@@ -396,6 +397,9 @@ export class DicteeView {
             el('span', { class: 'badge badge-l1' }, session.topic_label || session.topic),
             el('span', { class: 'badge' }, `${session.sentence_count} 句`),
             el('span', { class: 'badge' }, `约 ${formatAudioDuration(session.audio_duration_ms)}`),
+            glossary.length
+              ? el('span', { class: 'badge badge-l2' }, `含 ${glossary.length} 个超纲词`)
+              : el('span', { class: 'badge badge-ok' }, '0 超纲词 · 全在词表内'),
             isGraded ? el('span', { class: 'badge badge-ok' }, `已批改 · ${session.score} 分`) : el('span', { class: 'badge badge-l3' }, '盲听作答中（原文已隐藏）'),
           ),
           el('h2', { style: 'font-size:20px;margin-top:8px' }, session.title || '法语听写练习'),
@@ -403,6 +407,16 @@ export class DicteeView {
       ),
       el('div', { class: 'dictee-structure-hint small muted', style: 'margin-top:8px' },
         '音频结构：① 正常语速朗读全文 → ② 按法语意群/节奏组清晰分段朗读（每段两遍，含标点播报与书写停顿）→ ③ 正常语速重读全文。'),
+      glossary.length ? el('div', {
+        class: 'card-tight',
+        style: 'margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--surface-2)',
+      },
+      el('div', { class: 'tiny muted', style: 'margin-bottom:6px' },
+        `本篇超纲词提示（共 ${glossary.length} 个 · 听写前可先看拼写与词义）`),
+      el('div', { class: 'dictee-glossary-list' },
+        ...glossary.map((g) => el('span', { class: 'badge', lang: 'fr' },
+          g.zh ? `${g.word}（${g.zh}）` : g.word)),
+      )) : null,
       session.audio_url ? audioEl : el('p', { class: 'muted small' }, '本篇暂无可用音频'),
     );
 

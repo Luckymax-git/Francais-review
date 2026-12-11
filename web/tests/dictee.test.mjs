@@ -398,6 +398,8 @@ test('全词表抽词与严格 ≤ 4 超纲词门禁：超纲 > 4 自动重试 1
     const created = await env.dictee.createSession({ topic: 'shopping', lengthPreset: 'short' });
     assert.equal(attempt, 2, '超纲 > 4 个词应自动反馈重试一次');
     assert.ok(created.out_of_scope_count <= MAX_OUT_OF_SCOPE_WORDS);
+    assert.equal(Array.isArray(created.out_of_scope), true, '提交前即应返回超纲词清单供听写前预习');
+    assert.ok(created.out_of_scope.some((item) => item.word === 'xylophone' && item.zh === '木琴'));
     assert.equal(created.passage_fr, undefined, '未批改前严格隐藏原文');
 
     forceExceed = true;
@@ -425,6 +427,8 @@ test('听写 HTTP 全流程：生成、防泄密隐藏原文、Range 206 流式�
     assert.ok(sid.startsWith('dictee_'));
     assert.equal(createRes.json.status, 'ready');
     assert.equal(createRes.json.sentence_count, 6);
+    assert.equal(Array.isArray(createRes.json.out_of_scope), true, 'HTTP 生成接口提交前应携带超纲词数组');
+    assert.equal(createRes.json.out_of_scope.length, createRes.json.out_of_scope_count);
     assert.equal(createRes.json.passage_fr, undefined, '提交前 API 绝不泄露出题原文');
     assert.equal(createRes.json.passage_zh, undefined);
     assert.ok(createRes.json.audio_url);
