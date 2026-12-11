@@ -290,6 +290,7 @@ test('默认切换为 Google Gemini 4 Hydrogen (gemini-4-hydrogen) 并支持 GEM
   });
   assert.equal(capturedUrl, 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
   assert.equal(capturedBody.model, 'gemini-4-hydrogen');
+  assert.equal('temperature' in capturedBody, false, 'Gemini 4 不得携带自定义 temperature 参数以免触发 HTTP 400');
   assert.equal(capturedBody.reasoning_effort, 'low');
   assert.ok(capturedBody.max_tokens >= 1600, 'Gemini 4 需保留足够输出 token 防止思考阶段截断 JSON');
 });
@@ -340,6 +341,7 @@ test('仅配置 DEEPSEEK_API_KEY 时可切换至 deepseek-chat 端点且不携�
   assert.equal(capturedUrl, 'https://api.deepseek.com/v1/chat/completions');
   assert.equal(capturedAuth, 'Bearer sk-ds-only-test-key');
   assert.equal(capturedBody.model, 'deepseek-chat');
+  assert.equal(capturedBody.temperature, 0.2);
   assert.equal('reasoning_effort' in capturedBody, false);
 });
 
@@ -453,4 +455,35 @@ test('仅配置 DeepSeek 时听写手写照片批改应直接拒绝并提示需�
   assert.equal(typed.provider, 'deepseek');
   assert.equal(typed.data.score, 95);
   assert.equal(calledUrl, 'https://api.deepseek.com/v1/chat/completions');
+});
+
+test('testConnection 在收到 Google 400 数组 JSON 时解析 error_detail、脱敏密钥并给出中文诊断提示', async () => {
+  const localDb = openDatabase(path.join(tmpDir, 'llm-err-detail.db'));
+  const fetchImpl = async () => ({
+    ok: false,
+    status: 400,
+    headers: { get: () => null },
+    text: async () => JSON.stringify([{
+      error: {
+        code: 400,
+        message: 'Please pass a valid API key (received AIzaSyDummySecret1234567890)',
+        status: 'INVALID_ARGUMENT',
+      },
+    }]),
+  });
+
+  const llm = createLLM({
+    db: localDb,
+    logger: logger(),
+    fetchImpl,
+    resolveProviderKey: (p) => (p === 'gemini' ? 'AIza-dummy-invalid' : null),
+  });
+
+  const res = await llm.testConnection({ provider: 'gemini' });
+  assert.equal(res.ok, false);
+  assert.equal(res.error_type, 'llm_http_400');
+  assert.ok(res.error_detail.includes('Please pass a valid API key'));
+  assert.equal(res.error_detail.includes('AIzaSyDummySecret1234567890'), false, '返回给前端的 error_detail 必须脱敏密钥');
+  assert.ok(res.error_detail.includes('[REDACTED]'));
+  assert.ok(res.hint.includes('API Key 无效'));
 });

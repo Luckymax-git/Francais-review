@@ -34,6 +34,21 @@ function safeJsonParse(text) {
   }
 }
 
+function extractUpstreamErrorMessage(rawText) {
+  const scrubbedRaw = String(rawText || '')
+    .replace(/\bAIza[0-9A-Za-z_-]{10,}/g, '[REDACTED]')
+    .replace(/\bsk-[0-9A-Za-z_-]{10,}/g, '[REDACTED]');
+  let candidate = scrubbedRaw;
+  try {
+    const parsed = JSON.parse(scrubbedRaw);
+    const obj = Array.isArray(parsed) ? parsed[0] : parsed;
+    if (obj && typeof obj === 'object') {
+      candidate = obj?.error?.message || obj?.message || candidate;
+    }
+  } catch { /* plain text error body */ }
+  return String(candidate || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+}
+
 const MEASURE_PRESET_EXPLANATIONS = {
   阴阳性: '量词本身有固定阴阳性（如 un bol / une tasse），需与冠词一致；本题句中已给出冠词，直接填量词即可。',
   重音: '拼写接近，但重音符号必须写完整（如 boîte 的 î）。',
@@ -335,9 +350,9 @@ export function createLLM({
               { role: 'system', content: system },
               { role: 'user', content: user },
             ],
-            temperature: 0.2,
             max_tokens: effectiveMaxTokens,
           };
+          if (!cfg.isGemini4) body.temperature = 0.2;
           if (cfg.reasoningEffort) body.reasoning_effort = cfg.reasoningEffort;
           if (expectJson) body.response_format = { type: 'json_object' };
           logger?.info('llm.request', {
@@ -367,12 +382,14 @@ export function createLLM({
                 if (Number.isFinite(date)) retryAfterMs = Math.min(30_000, Math.max(0, date - Date.now()));
               }
             }
+            const upstreamMessage = extractUpstreamErrorMessage(text);
             logger?.warn('llm.response', {
               module: 'llm', requestId, sessionId, durationMs: ttfb,
               data: { provider: providerName, status: response.status, error: truncate(text, 200), attempt, retry_after_ms: retryAfterMs },
             });
             throw Object.assign(new Error(`llm_http_${response.status}`), {
               status: response.status,
+              upstreamMessage,
               retryAfterMs,
               retryable: retryableHttpStatus(response.status),
               attempts: attempt + 1,
@@ -1332,11 +1349,18 @@ ${candidateText || '（无）'}`,
       return { ok: true, provider: target, model: cfg.model, proxy, latency_ms: Date.now() - started };
     } catch (error) {
       const errType = String(error.message || 'llm_failed').slice(0, 80);
+      const errorDetail = String(error.upstreamMessage || '').trim();
       let hint = '';
       if (errType === 'llm_timeout' && target === 'gemini') {
         hint = proxy
           ? `已走代理 ${proxy} 仍超时，请检查代理节点是否可连通 generativelanguage.googleapis.com`
           : '直连 Gemini 超时且未检测到系统代理，请开启系统代理或设置 HTTPS_PROXY';
+      } else if (/location is not supported/i.test(errorDetail)) {
+        hint = '当前代理节点地区不支持 Gemini API，请在代理软件中切至日本/美国/新加坡节点';
+      } else if (/valid api key|api key not valid|invalid api key|incorrect api key/i.test(errorDetail)) {
+        hint = 'API Key 无效或格式有误，请在 Google AI Studio 重新复制完整的密钥';
+      } else if (errorDetail) {
+        hint = errorDetail;
       }
       return {
         ok: false,
@@ -1344,6 +1368,7 @@ ${candidateText || '（无）'}`,
         model: cfg.model,
         proxy,
         error_type: errType,
+        ...(errorDetail ? { error_detail: errorDetail } : {}),
         ...(hint ? { hint } : {}),
         latency_ms: Date.now() - started,
       };
