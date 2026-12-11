@@ -194,17 +194,18 @@ export class SettingsView {
     }
   }
 
-  async saveKey(input) {
+  async saveKey(input, provider = 'gemini') {
     const value = (input?.value || '').trim();
+    const label = provider === 'deepseek' ? 'DeepSeek' : 'Gemini';
     if (!value) {
-      toast('输入为空，不修改已有 Key。');
+      toast(`输入为空，不修改已有 ${label} Key。`);
       return;
     }
     try {
-      const { data } = await post('/api/llm/key', { api_key: value });
+      const { data } = await post('/api/llm/key', { provider, api_key: value });
       this.ctx.state.bootstrap.llm = data.llm;
       if (input) input.value = '';
-      toast(data.changed ? 'API Key 已保存（只存后端加密存储）' : '未修改', { type: 'ok' });
+      toast(data.changed ? `${label} API Key 已保存（只存后端加密存储）` : '未修改', { type: 'ok' });
       this.render();
     } catch (error) {
       toast(`保存失败：${error.message}${error.requestId ? `（ID …${String(error.requestId).slice(-8)}）` : ''}`, {
@@ -213,15 +214,18 @@ export class SettingsView {
     }
   }
 
-  async testKey() {
+  async testKey(provider = null) {
     if (this.keyBusy) return;
     this.keyBusy = true;
-    toast('正在测试连接…');
+    const label = provider === 'deepseek' ? 'DeepSeek' : provider === 'gemini' ? 'Gemini' : 'AI';
+    toast(`正在测试 ${label} 连接…`);
     try {
-      const { data } = await post('/api/llm/test', {});
+      const payload = provider ? { provider } : {};
+      const { data } = await post('/api/llm/test', payload);
       this.ctx.state.bootstrap.llm = data.llm;
-      if (data.ok) toast(`连接成功${data.mock ? '（模拟模式）' : ''} · ${data.latency_ms ?? 0} ms`, { type: 'ok' });
-      else toast(`连接失败：${data.error_type || 'unknown'}`, { type: 'err', timeout: 5000 });
+      const used = data.provider === 'deepseek' ? 'DeepSeek' : data.provider === 'gemini' ? 'Gemini' : label;
+      if (data.ok) toast(`${used} 连接成功${data.mock ? '（模拟模式）' : ''} · ${data.latency_ms ?? 0} ms`, { type: 'ok' });
+      else toast(`${used} 连接失败：${data.error_type || 'unknown'}`, { type: 'err', timeout: 5000 });
       this.render();
     } catch (error) {
       toast(error.message, { type: 'err' });
@@ -230,66 +234,75 @@ export class SettingsView {
     }
   }
 
-  async deleteKey() {
+  async deleteKey(provider = 'gemini') {
+    const label = provider === 'deepseek' ? 'DeepSeek' : 'Gemini';
     const first = await confirmDialog({
-      title: '删除 API Key？',
-      body: '删除后 LLM 功能会显示“未配置 API Key”，但单词、变位和种子题库仍可用。',
+      title: `删除 ${label} API Key？`,
+      body: `删除后将停用 ${label} 通道（若另一家通道仍已配置，文本 AI 功能会自动切换继续可用）。`,
       confirmLabel: '继续',
       danger: true,
     });
     if (!first) return;
     const second = await confirmDialog({
       title: '再次确认删除',
-      body: '删除后需要重新输入 Key 才能恢复 LLM 功能。',
+      body: `删除后需要重新输入 ${label} Key 才能恢复该通道。`,
       confirmLabel: '确认删除',
       danger: true,
     });
     if (!second) return;
     try {
-      const { data } = await api('/api/llm/key', { method: 'DELETE', body: { confirm: 'DELETE' } });
+      const { data } = await api('/api/llm/key', { method: 'DELETE', body: { provider, confirm: 'DELETE' } });
       this.ctx.state.bootstrap.llm = data.llm;
-      toast('API Key 已删除', { type: 'ok' });
+      toast(`${label} API Key 已删除`, { type: 'ok' });
       this.render();
     } catch (error) {
       toast(error.message, { type: 'err' });
     }
   }
 
-  keySection(llm) {
+  providerKeyBlock(provider, meta) {
+    const isDeepSeek = provider === 'deepseek';
+    const label = meta?.label || (isDeepSeek ? 'DeepSeek API Key' : 'Gemini API Key');
+    const hasKey = Boolean(meta?.has_key);
+    const source = meta?.key_source ?? meta?.source ?? null;
+    const hint = meta?.key_hint ?? meta?.hint ?? null;
+    const modelName = meta?.model || (isDeepSeek ? 'deepseek-chat' : 'gemini-4-hydrogen');
     const keyInput = el('input', {
       class: 'text-input',
       type: 'password',
       autocomplete: 'off',
       spellcheck: 'false',
-      placeholder: llm.has_key ? '已配置；输入新 Key 以替换' : '粘贴 Gemini / LLM API Key（只保存到后端）',
-      'aria-label': 'API Key',
+      placeholder: hasKey
+        ? '已配置；输入新 Key 以替换'
+        : (isDeepSeek ? '粘贴 DeepSeek API Key（sk-...）' : '粘贴 Gemini API Key（AIza...）'),
+      'aria-label': label,
     });
-    const toggle = el('button', { class: 'btn btn-sm', type: 'button', 'aria-label': '显示或隐藏当前输入' }, '显示');
+    const toggle = el('button', { class: 'btn btn-sm', type: 'button', 'aria-label': `显示或隐藏 ${label} 输入` }, '显示');
     toggle.addEventListener('click', () => {
       const show = keyInput.type === 'password';
       keyInput.type = show ? 'text' : 'password';
       toggle.textContent = show ? '隐藏' : '显示';
       keyInput.focus();
     });
-    const saveBtn = el('button', { class: 'btn btn-primary', type: 'button', onclick: () => this.saveKey(keyInput) }, '保存 Key');
-    const testBtn = el('button', { class: 'btn', type: 'button', onclick: () => this.testKey() }, '测试连接');
+    const saveBtn = el('button', { class: 'btn btn-primary', type: 'button', onclick: () => this.saveKey(keyInput, provider) }, '保存 Key');
+    const testBtn = el('button', { class: 'btn', type: 'button', onclick: () => this.testKey(provider) }, '测试连接');
     const deleteBtn = el('button', {
-      class: 'btn btn-danger', type: 'button', onclick: () => this.deleteKey(),
-      disabled: !(llm.has_key && llm.key_source === 'settings'),
-      title: llm.key_source === 'env' ? '环境变量中的 Key 需要在后端配置中移除' : '删除设置页保存的 Key',
+      class: 'btn btn-danger', type: 'button', onclick: () => this.deleteKey(provider),
+      disabled: !(hasKey && source === 'settings'),
+      title: source === 'env' ? '环境变量中的 Key 需要在后端配置中移除' : `删除设置页保存的 ${label}`,
     }, '删除 Key');
 
-    const statusText = llm.has_key
-      ? `已配置 · ${llm.key_source === 'settings' ? '设置页保存' : '环境变量'}${llm.key_hint ? ` · ${llm.key_hint}` : ''}`
-      : '未配置 API Key';
+    const statusText = hasKey
+      ? `已配置 · ${source === 'settings' ? '设置页保存' : '环境变量'}${hint ? ` · ${hint}` : ''} · ${modelName}`
+      : `未配置 · ${modelName}${isDeepSeek ? '（文本 / 听写打字批改 / 容灾）' : '（文本 + 听写手写拍照识别）'}`;
 
-    return el('div', {},
+    return el('div', { style: isDeepSeek ? 'margin-top:16px;padding-top:16px;border-top:1px solid var(--border-soft, rgba(128,128,128,0.18))' : '' },
       el('div', { class: 'field-row' },
         el('div', {},
-          el('div', { class: 'field-label' }, 'API Key'),
+          el('div', { class: 'field-label' }, label),
           el('div', { class: 'field-desc' }, statusText),
         ),
-        el('span', { class: llm.has_key ? 'badge badge-ok' : 'badge badge-partial' }, llm.has_key ? '已配置' : '未配置'),
+        el('span', { class: hasKey ? 'badge badge-ok' : 'badge badge-partial' }, hasKey ? '已配置' : '未配置'),
       ),
       el('div', { class: 'key-row' },
         keyInput,
@@ -298,8 +311,30 @@ export class SettingsView {
       el('div', { class: 'row', style: 'margin-top:10px' },
         saveBtn, testBtn, deleteBtn,
       ),
-      el('div', { class: 'prompt-hint', style: 'margin-top:10px' },
-        el('span', {}, '密钥只保存在后端 SQLite 加密存储中；前端不回显、不写 localStorage/sessionStorage、不进入日志和导出文件。'),
+    );
+  }
+
+  keySection(llm) {
+    const geminiMeta = llm?.providers?.gemini || {
+      label: 'Gemini API Key',
+      has_key: Boolean(llm?.has_key && llm?.provider !== 'deepseek'),
+      key_source: llm?.key_source || null,
+      key_hint: llm?.key_hint || null,
+      model: 'gemini-4-hydrogen',
+    };
+    const deepseekMeta = llm?.providers?.deepseek || {
+      label: 'DeepSeek API Key',
+      has_key: Boolean(llm?.has_key && llm?.provider === 'deepseek'),
+      key_source: null,
+      key_hint: null,
+      model: 'deepseek-chat',
+    };
+
+    return el('div', {},
+      this.providerKeyBlock('gemini', geminiMeta),
+      this.providerKeyBlock('deepseek', deepseekMeta),
+      el('div', { class: 'prompt-hint', style: 'margin-top:12px' },
+        el('span', {}, '两把密钥均只保存在后端 SQLite 加密存储中；前端不回显、不写 localStorage/sessionStorage、不进入日志和导出文件。文本请求支持自动容灾；手写听写照片识别需配置 Gemini。'),
       ),
     );
   }
@@ -494,11 +529,29 @@ export class SettingsView {
       ),
 
       el('section', { class: 'card settings-section' },
-        el('h2', { class: 'section-title' }, 'AI 与 API Key'),
+        el('h2', { class: 'section-title' }, 'AI 与 API Key（Gemini / DeepSeek）'),
         el('p', { class: 'section-desc' },
           !llm.has_key
-            ? '未配置 API Key（自由造句与 AI 扩展题暂不可用）'
-            : `当前模型：${llm.model}${llm.mode === 'mock' ? '（模拟模式）' : ''}`),
+            ? '未配置任何 API Key（自由造句、听写生成与 AI 扩展题暂不可用）'
+            : `当前主用：${llm.provider === 'deepseek' ? 'DeepSeek' : 'Gemini'} · ${llm.model}${llm.mode === 'mock' ? '（模拟模式）' : ''}${llm.vision_available === false ? ' · 仅文本（手写拍照需 Gemini）' : ''}`),
+        el('div', { class: 'field-row', style: 'margin-bottom:14px' },
+          el('div', {},
+            el('div', { class: 'field-label' }, '模型通道偏好'),
+            el('div', { class: 'field-desc' }, '文本任务在主通道失败或熔断时自动切换到另一家备用通道；手写听写照片固定走 Gemini。'),
+          ),
+          el('div', { class: 'pill-strip', role: 'radiogroup', 'aria-label': '模型通道偏好' },
+            ...[
+              ['auto', '自动容灾（优先 Gemini）'],
+              ['gemini', '优先 Gemini'],
+              ['deepseek', '优先 DeepSeek'],
+            ].map(([value, label]) => el('button', {
+              class: `pill-btn${(s.llm_provider || 'auto') === value ? ' active' : ''}`,
+              type: 'button',
+              'aria-pressed': (s.llm_provider || 'auto') === value ? 'true' : 'false',
+              onclick: () => this.save({ llm_provider: value }),
+            }, label)),
+          ),
+        ),
         this.keySection(llm),
         el('div', { class: 'radio-group', style: 'margin-top:18px' },
           el('label', { class: 'radio-option' },

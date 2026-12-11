@@ -251,7 +251,9 @@ export function createDicteeService({
       topics: Object.values(DICTEE_TOPICS),
       lengths: Object.values(DICTEE_LENGTHS),
       llm_available: Boolean(llm?.available?.()),
+      vision_available: Boolean(llm?.visionAvailable?.() ?? llm?.available?.()),
       llm_mode: llm?.mode?.() || 'off',
+      llm_provider: llm?.activeProvider?.() || 'gemini',
       sessions: rows.map((r) => ({
         id: r.id,
         topic: r.topic,
@@ -440,6 +442,9 @@ export function createDicteeService({
     let cleanTyped = '';
 
     if (mode === 'photo') {
+      if (llm?.visionAvailable && !llm.visionAvailable()) {
+        throw Object.assign(new Error('gemini_key_required_for_photo'), { status: 400 });
+      }
       cleanImages = (Array.isArray(images) ? images : [])
         .map((img) => String(img || '').trim())
         .filter((img) => /^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(img))

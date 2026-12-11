@@ -2,15 +2,21 @@
  * API Key 服务端加密存储（x-v1 第 5.1 / 7.6 节）。
  * - AES-256-GCM；
  * - 主密钥来自 APP_SECRET，或本地 data/.master.key（首次生成，权限尽量收紧）；
- * - 密钥不返回前端、不写日志、不进导出文件。
+ * - 支持 Gemini 与 DeepSeek 双槽位独立加密保存，密钥不返回前端、不写日志、不进导出文件。
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const ALGORITHM = 'aes-256-gcm';
-const ENC_SETTING = 'llm_api_key_enc';
-const HINT_SETTING = 'llm_api_key_hint';
+const PROVIDER_KEYS = {
+  gemini: { enc: 'llm_api_key_enc', hint: 'llm_api_key_hint' },
+  deepseek: { enc: 'llm_api_key_deepseek_enc', hint: 'llm_api_key_deepseek_hint' },
+};
+
+export function normalizeSecretProvider(raw) {
+  return String(raw || '').trim().toLowerCase() === 'deepseek' ? 'deepseek' : 'gemini';
+}
 
 function deriveMasterKey(secret) {
   return crypto.createHash('sha256').update(String(secret), 'utf8').digest();
@@ -73,42 +79,70 @@ export function createSecretStore({ db, dataDir, env = process.env }) {
     return Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64')), decipher.final()]).toString('utf8');
   }
 
-  function getStoredKey() {
-    const payload = readSetting(ENC_SETTING);
+  function envKeyFor(provider = 'gemini') {
+    const p = normalizeSecretProvider(provider);
+    if (p === 'deepseek') return env.DEEPSEEK_API_KEY || null;
+    return env.GEMINI_API_KEY || env.LLM_API_KEY || env.OPENAI_API_KEY || null;
+  }
+
+  function getStoredKey(provider = 'gemini') {
+    const slots = PROVIDER_KEYS[normalizeSecretProvider(provider)];
+    const payload = readSetting(slots.enc);
     if (!payload) return null;
     try { return decrypt(payload); } catch { return null; }
   }
 
-  function getApiKey() {
-    const stored = getStoredKey();
+  function getApiKey(provider = 'gemini') {
+    const p = normalizeSecretProvider(provider);
+    const stored = getStoredKey(p);
     if (stored) return stored;
-    return env.GEMINI_API_KEY || env.LLM_API_KEY || env.OPENAI_API_KEY || null;
+    return envKeyFor(p);
   }
 
-  function status() {
-    const stored = getStoredKey();
-    const envKey = env.GEMINI_API_KEY || env.LLM_API_KEY || env.OPENAI_API_KEY || null;
+  function providerStatus(provider = 'gemini') {
+    const p = normalizeSecretProvider(provider);
+    const slots = PROVIDER_KEYS[p];
+    const stored = getStoredKey(p);
+    const envKey = envKeyFor(p);
     const active = stored || envKey;
-    const hint = stored ? (readSetting(HINT_SETTING) || maskKey(stored)) : envKey ? maskKey(envKey) : '';
+    const hint = stored ? (readSetting(slots.hint) || maskKey(stored)) : envKey ? maskKey(envKey) : '';
     return {
+      provider: p,
       has_key: Boolean(active),
       source: stored ? 'settings' : envKey ? 'env' : 'none',
       hint,
     };
   }
 
-  function setApiKey(plaintext) {
+  function status(provider = null) {
+    if (provider) return providerStatus(provider);
+    const gemini = providerStatus('gemini');
+    const deepseek = providerStatus('deepseek');
+    const primary = gemini.has_key ? gemini : (deepseek.has_key ? deepseek : gemini);
+    return {
+      has_key: gemini.has_key || deepseek.has_key,
+      source: primary.source,
+      hint: primary.hint,
+      providers: { gemini, deepseek },
+    };
+  }
+
+  function setApiKey(plaintext, provider = 'gemini') {
+    const p = normalizeSecretProvider(provider);
+    const slots = PROVIDER_KEYS[p];
     const value = String(plaintext || '').trim();
     if (!value) throw new Error('empty_api_key');
     if (value.length < 8 || value.length > 300) throw new Error('invalid_api_key_length');
     if (/[\r\n\t]/.test(value)) throw new Error('invalid_api_key');
-    writeSetting(ENC_SETTING, encrypt(value));
-    writeSetting(HINT_SETTING, maskKey(value));
+    writeSetting(slots.enc, encrypt(value));
+    writeSetting(slots.hint, maskKey(value));
     return status();
   }
 
-  function deleteApiKey() {
-    db.prepare(`DELETE FROM settings WHERE key IN (?, ?)`).run(ENC_SETTING, HINT_SETTING);
+  function deleteApiKey(provider = 'gemini') {
+    const p = normalizeSecretProvider(provider);
+    const slots = PROVIDER_KEYS[p];
+    db.prepare('DELETE FROM settings WHERE key IN (?, ?)').run(slots.enc, slots.hint);
     return status();
   }
 
@@ -117,6 +151,7 @@ export function createSecretStore({ db, dataDir, env = process.env }) {
     getStoredKey,
     setApiKey,
     deleteApiKey,
+    providerStatus,
     status,
     maskKey,
   };

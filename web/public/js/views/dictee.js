@@ -334,13 +334,13 @@ export class DicteeView {
           el('div', { class: 'eyebrow' }, 'AI 听写工坊 · 全词表出文（≤ 5% 超纲）'),
           el('h2', { style: 'font-size:20px;margin-top:4px' }, '生成三段式标准法语听写'),
           el('p', { class: 'muted tiny', style: 'margin-top:4px' },
-            '从 L1–L9 + L97 + L98 词库抽 25–40 词由 Gemini 4 编写短文；音频已合并为「①常速全文 → ②逐词断连诵含标点读两遍 → ③常速全文」单文件。'),
+            '从 L1–L9 + L97 + L98 词库抽 25–40 词由 Gemini 4 / DeepSeek 编写短文；音频已合并为「①常速全文 → ②逐词断连诵含标点读两遍 → ③常速全文」单文件。'),
         ),
         meta?.llm_mode === 'mock' ? el('span', { class: 'badge badge-l2' }, '模拟模式 (LLM_MOCK)') : null,
       ),
       !llmAvailable ? el('div', { class: 'toast-unlock', role: 'status', style: 'margin-top:12px' },
         el('span', { html: icon('alert', 18) }),
-        el('span', {}, '尚未配置 Gemini API Key，无法生成听写文章或 AI 批改照片。'),
+        el('span', {}, '尚未配置 AI API Key（Gemini 或 DeepSeek），无法生成听写文章或 AI 批改。'),
         el('a', { class: 'btn btn-sm', href: '#/settings' }, '去设置页配置'),
       ) : null,
       el('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px' },
@@ -424,8 +424,18 @@ export class DicteeView {
       }, '直接键盘输入'),
     );
 
+    const visionAvailable = this.listMeta ? (this.listMeta.vision_available !== false) : true;
+    const llmAvailable = this.listMeta ? Boolean(this.listMeta.llm_available) : true;
+
     let inputSection;
     if (mode === 'photo') {
+      const visionNotice = !visionAvailable && llmAvailable
+        ? el('div', { class: 'toast-unlock', role: 'status', style: 'margin-bottom:12px' },
+          el('span', { html: icon('alert', 18) }),
+          el('span', {}, '手写照片识别需要配置 Gemini API Key；当前仅配置了 DeepSeek，可去设置页补充 Gemini Key 或切换到「直接键盘输入」。'),
+          el('a', { class: 'btn btn-sm', href: '#/settings' }, '去配置 Gemini'),
+        )
+        : null;
       const fileInput = el('input', {
         type: 'file',
         accept: 'image/*',
@@ -485,7 +495,7 @@ export class DicteeView {
           )))
         : null;
 
-      inputSection = el('div', { style: 'margin-top:14px' }, dropzone, thumbs);
+      inputSection = el('div', { style: 'margin-top:14px' }, visionNotice, dropzone, thumbs);
     } else {
       const textarea = el('textarea', {
         class: 'answer-input',
@@ -508,7 +518,7 @@ export class DicteeView {
       el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;align-items:center' },
         el('div', {},
           el('div', { class: 'eyebrow' }, '上传你的听写答案'),
-          el('h3', { style: 'font-size:18px;margin-top:2px' }, '提交后将由 Gemini 4 忠实转写并百分制批改'),
+          el('h3', { style: 'font-size:18px;margin-top:2px' }, '提交后将由 AI 忠实转写并百分制批改（照片需 Gemini，打字兼容 Gemini / DeepSeek）'),
         ),
         modeSwitch,
       ),
@@ -519,7 +529,7 @@ export class DicteeView {
           type: 'button',
           disabled: this.busy,
           onclick: (e) => this.submitAnswer(e.currentTarget),
-        }, '提交并由 Gemini 4 批改 →'),
+        }, '提交并由 AI 批改 →'),
       ),
     );
 

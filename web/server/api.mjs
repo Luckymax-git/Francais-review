@@ -763,7 +763,10 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
       if (!keyRequestAllowed(req)) throw Object.assign(new Error('csrf_or_local_required'), { status: 403 });
       if (keyRateLimited('save')) throw Object.assign(new Error('rate_limited'), { status: 429 });
       const body = await readJson(req);
-      const result = services.saveApiKey(body.api_key, { requestId });
+      if (body.provider !== undefined && !['gemini', 'deepseek'].includes(body.provider)) {
+        throw Object.assign(new Error('invalid_llm_provider'), { status: 400 });
+      }
+      const result = services.saveApiKey(body.api_key, { provider: body.provider || 'gemini', requestId });
       sendJson(res, 200, result);
       return true;
     }
@@ -772,14 +775,21 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
       if (keyRateLimited('delete')) throw Object.assign(new Error('rate_limited'), { status: 429 });
       const body = await readJson(req).catch(() => ({}));
       if (body.confirm !== 'DELETE') throw Object.assign(new Error('confirm_required'), { status: 400 });
-      const result = services.deleteApiKey({ requestId });
+      if (body.provider !== undefined && !['gemini', 'deepseek'].includes(body.provider)) {
+        throw Object.assign(new Error('invalid_llm_provider'), { status: 400 });
+      }
+      const result = services.deleteApiKey({ provider: body.provider || 'gemini', requestId });
       sendJson(res, 200, result);
       return true;
     }
     if (method === 'POST' && pathname === '/api/llm/test') {
       if (!keyRequestAllowed(req)) throw Object.assign(new Error('csrf_or_local_required'), { status: 403 });
       if (keyRateLimited('test', 10)) throw Object.assign(new Error('rate_limited'), { status: 429 });
-      const result = await services.testApiKey({ requestId });
+      const body = await readJson(req).catch(() => ({}));
+      if (body.provider !== undefined && body.provider !== null && !['gemini', 'deepseek'].includes(body.provider)) {
+        throw Object.assign(new Error('invalid_llm_provider'), { status: 400 });
+      }
+      const result = await services.testApiKey({ provider: body.provider || null, requestId });
       sendJson(res, 200, result);
       return true;
     }

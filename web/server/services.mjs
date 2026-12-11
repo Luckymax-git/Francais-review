@@ -75,18 +75,19 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
     return llmInfo();
   }
 
-  function saveApiKey(apiKey, { requestId }) {
+  function saveApiKey(apiKey, { provider = 'gemini', requestId } = {}) {
     if (!secrets) {
       const error = new Error('secrets_unavailable');
       error.status = 500;
       throw error;
     }
+    const targetProvider = String(provider || 'gemini').trim().toLowerCase() === 'deepseek' ? 'deepseek' : 'gemini';
     if (apiKey === undefined || apiKey === null || String(apiKey).trim() === '') {
       // 空输入 = 不修改，不能清空已有 Key。
       return { changed: false, llm: llmInfo() };
     }
     try {
-      secrets.setApiKey(apiKey);
+      secrets.setApiKey(apiKey, targetProvider);
     } catch (error) {
       const invalid = new Error(error.message || 'invalid_api_key');
       invalid.status = 400;
@@ -94,40 +95,46 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
     }
     logger?.info('settings.api_key.save', {
       module: 'settings', requestId,
-      data: { has_key: true, source: secrets.status().source },
+      data: { provider: targetProvider, has_key: true, source: secrets.status(targetProvider).source },
     });
     resetAllActivityBlocks();
     return { changed: true, llm: llmInfo() };
   }
 
-  function deleteApiKey({ requestId }) {
+  function deleteApiKey({ provider = 'gemini', requestId } = {}) {
     if (!secrets) {
       const error = new Error('secrets_unavailable');
       error.status = 500;
       throw error;
     }
-    secrets.deleteApiKey();
+    const targetProvider = String(provider || 'gemini').trim().toLowerCase() === 'deepseek' ? 'deepseek' : 'gemini';
+    secrets.deleteApiKey(targetProvider);
     resetAllActivityBlocks();
     logger?.info('settings.api_key.delete', {
       module: 'settings', requestId,
-      data: { has_key: secrets.status().has_key },
+      data: { provider: targetProvider, has_key: secrets.status(targetProvider).has_key },
     });
     return { changed: true, llm: llmInfo() };
   }
 
-  async function testApiKey({ requestId }) {
-    if (!llmAvailable()) {
-      const result = { ok: false, error_type: 'not_configured', latency_ms: 0 };
+  async function testApiKey({ provider = null, requestId } = {}) {
+    const targetProvider = (provider === 'gemini' || provider === 'deepseek') ? provider : null;
+    const settings = currentSettings();
+    const isEnabled = settings.llm_mode !== 'disabled'
+      && (targetProvider ? llm.available(targetProvider) : llm.available());
+    if (!isEnabled) {
+      const result = { ok: false, provider: targetProvider || llm.activeProvider?.() || 'gemini', error_type: 'not_configured', latency_ms: 0 };
       logger?.info('settings.api_key.test', {
         module: 'settings', requestId,
-        data: { status: 'not_configured', latency_ms: 0 },
+        data: { provider: result.provider, status: 'not_configured', latency_ms: 0 },
       });
       return { ...result, llm: llmInfo() };
     }
-    const result = await llm.testConnection({ requestId });
+    const result = await llm.testConnection({ provider: targetProvider, requestId });
     logger?.info('settings.api_key.test', {
       module: 'settings', requestId,
       data: {
+        provider: result.provider || targetProvider || 'gemini',
         status: result.ok ? 'ok' : 'failed',
         latency_ms: result.latency_ms,
         error_type: result.error_type || null,
@@ -143,7 +150,22 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
       has_key: Boolean(llm.available() && llm.mode() === 'live'),
       source: 'none',
       hint: '',
+      providers: {
+        gemini: { has_key: Boolean(llm.available('gemini')), source: 'none', hint: '' },
+        deepseek: { has_key: Boolean(llm.available('deepseek')), source: 'none', hint: '' },
+      },
     };
+    const pStatus = llm.providerStatus?.() || {
+      active_provider: 'gemini',
+      preference: settings.llm_provider || 'auto',
+      vision_available: llm.available(),
+      providers: {
+        gemini: { model: llm.model, supports_vision: true, available: llm.available() },
+        deepseek: { model: 'deepseek-chat', supports_vision: false, available: false },
+      },
+    };
+    const gKey = keyStatus.providers?.gemini || { has_key: keyStatus.has_key, source: keyStatus.source, hint: keyStatus.hint };
+    const dKey = keyStatus.providers?.deepseek || { has_key: false, source: 'none', hint: '' };
     return {
       mode: disabled ? 'disabled' : llm.mode(),
       available: !disabled && llm.available(),
@@ -151,12 +173,35 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
       key_source: keyStatus.source,
       key_hint: keyStatus.hint,
       model: llm.model,
+      provider: pStatus.active_provider,
+      provider_preference: settings.llm_provider || pStatus.preference || 'auto',
+      vision_available: !disabled && Boolean(pStatus.vision_available),
+      providers: {
+        gemini: {
+          id: 'gemini',
+          label: 'Google Gemini',
+          model: pStatus.providers?.gemini?.model || llm.model,
+          supports_vision: true,
+          has_key: Boolean(gKey.has_key),
+          key_source: gKey.source || 'none',
+          key_hint: gKey.hint || '',
+        },
+        deepseek: {
+          id: 'deepseek',
+          label: 'DeepSeek',
+          model: pStatus.providers?.deepseek?.model || 'deepseek-chat',
+          supports_vision: false,
+          has_key: Boolean(dKey.has_key),
+          key_source: dKey.source || 'none',
+          key_hint: dKey.hint || '',
+        },
+      },
       prompt_version: llm.promptVersion,
       enrich_prompt_version: llm.enrichPromptVersion,
       usage_today: llm.usageToday(),
       usage_month: llm.usageMonth ? llm.usageMonth() : null,
       limits: llm.limits || null,
-      privacy: '自由造句、错题解释和词库补全会把学习内容发送给第三方模型；可在设置中切换为“仅本地”，此时不调用 LLM。',
+      privacy: '自由造句、文章听写、错题解释和词库补全会把相关内容发送给所选大模型（Gemini / DeepSeek）；可在设置中切换为“仅本地”，此时不调用 LLM。',
     };
   }
 
@@ -2141,6 +2186,11 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
       next.llm_mode = patch.llm_mode;
       // 重新启用 LLM 时解除“未配置/无权限”造成的生成阻断。
       if (patch.llm_mode === 'auto') resetAllActivityBlocks();
+    }
+    if (patch.llm_provider !== undefined) {
+      if (!['auto', 'gemini', 'deepseek'].includes(patch.llm_provider)) throw new Error('invalid_llm_provider');
+      next.llm_provider = patch.llm_provider;
+      resetAllActivityBlocks();
     }
     if (patch.current_lesson !== undefined) {
       next.current_lesson = patch.current_lesson === null ? null : Number(patch.current_lesson);

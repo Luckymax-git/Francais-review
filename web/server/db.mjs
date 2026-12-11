@@ -1160,6 +1160,7 @@ export const DEFAULT_SETTINGS = {
   auto_unlock: true,
   review_known_lessons: false,
   llm_mode: 'auto', // auto | disabled
+  llm_provider: 'auto', // auto | gemini | deepseek
   auto_activate_import: true, // 补全完成且无硬错误时自动启用导入批次（false = 保留手动启用）
   debug_enabled: false,
   show_answer_hint: true,

@@ -40,6 +40,7 @@ async function startServer() {
       APP_LOG_DIR: logDir,
       APP_DISABLE_CURATED_SEED: '1',
       GEMINI_API_KEY: '',
+      DEEPSEEK_API_KEY: '',
       LLM_API_KEY: '',
       OPENAI_API_KEY: '',
       APP_ACCESS_TOKEN: '',

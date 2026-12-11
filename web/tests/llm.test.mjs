@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openDatabase } from '../server/db.mjs';
+import { openDatabase, setSetting } from '../server/db.mjs';
 import { createLLM } from '../server/llm.mjs';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'francais-llm-'));
@@ -292,4 +292,165 @@ test('默认切换为 Google Gemini 4 Hydrogen (gemini-4-hydrogen) 并支持 GEM
   assert.equal(capturedBody.model, 'gemini-4-hydrogen');
   assert.equal(capturedBody.reasoning_effort, 'low');
   assert.ok(capturedBody.max_tokens >= 1600, 'Gemini 4 需保留足够输出 token 防止思考阶段截断 JSON');
+});
+
+test('仅配置 DEEPSEEK_API_KEY 时可切换至 deepseek-chat 端点且不携带 reasoning_effort', async () => {
+  let capturedUrl = null;
+  let capturedBody = null;
+  let capturedAuth = null;
+  const fetchImpl = async (url, options) => {
+    capturedUrl = url;
+    capturedAuth = options.headers.Authorization;
+    capturedBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              score: 88, pass: true,
+              dimensions: { task: 27, grammar: 26, semantics: 18, naturalness: 17 },
+              used_target: true, out_of_scope: [], errors: [], corrected: '', feedback_zh: '回答准确。',
+            }),
+          },
+          finish_reason: 'stop',
+        }],
+        usage: { total_tokens: 19 },
+      }),
+      text: async () => '',
+    };
+  };
+  const llm = createLLM({
+    db, logger: logger(), fetchImpl,
+    env: { DEEPSEEK_API_KEY: 'sk-ds-only-test-key' },
+  });
+  assert.equal(llm.available(), true);
+  assert.equal(llm.available('gemini'), false);
+  assert.equal(llm.available('deepseek'), true);
+  assert.equal(llm.visionAvailable(), false);
+  assert.equal(llm.activeProvider(), 'deepseek');
+  assert.equal(llm.model, 'deepseek-chat');
+
+  await llm.gradeFreeWrite({
+    text: 'Je vais au cinéma demain.',
+    entry: { lemma: 'cinéma', sense_zh: '电影院', pos_label: '名词' },
+    localCheck: okLocal,
+  });
+  assert.equal(capturedUrl, 'https://api.deepseek.com/v1/chat/completions');
+  assert.equal(capturedAuth, 'Bearer sk-ds-only-test-key');
+  assert.equal(capturedBody.model, 'deepseek-chat');
+  assert.equal('reasoning_effort' in capturedBody, false);
+});
+
+test('双 Key 同时配置时支持 llm_provider 优先级切换，并在主通道失败时自动容灾切到备用通道', async () => {
+  const localDb = openDatabase(path.join(tmpDir, 'llm-dual-failover.db'));
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push({ url, model: body.model });
+    // 让 deepseek 请求失败，验证能自动切回 gemini
+    if (url.includes('deepseek.com')) {
+      return {
+        ok: false,
+        status: 503,
+        text: async () => 'service unavailable',
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              score: 92, pass: true,
+              dimensions: { task: 28, grammar: 28, semantics: 18, naturalness: 18 },
+              used_target: true, out_of_scope: [], errors: [], corrected: '', feedback_zh: '切换备用通道成功。',
+            }),
+          },
+          finish_reason: 'stop',
+        }],
+        usage: { total_tokens: 25 },
+      }),
+      text: async () => '',
+    };
+  };
+
+  const llm = createLLM({
+    db: localDb, logger: logger(), fetchImpl,
+    resolveProviderKey: (p) => (p === 'gemini' ? 'AIza-dual-g' : p === 'deepseek' ? 'sk-dual-ds' : null),
+  });
+
+  // 默认 auto -> 优先 Gemini
+  assert.equal(llm.activeProvider(), 'gemini');
+  setSetting(localDb, 'llm_provider', 'deepseek');
+  assert.equal(llm.activeProvider(), 'deepseek');
+  assert.equal(llm.model, 'deepseek-chat');
+
+  const res = await llm.gradeFreeWrite({
+    text: 'Je vais au cinéma demain.',
+    entry: { lemma: 'cinéma', sense_zh: '电影院', pos_label: '名词' },
+    localCheck: okLocal,
+  });
+  assert.equal(res.available, true);
+  assert.equal(res.data.score, 92);
+  assert.ok(calls.length >= 2);
+  assert.ok(calls[0].url.includes('deepseek.com'));
+  assert.ok(calls.at(-1).url.includes('generativelanguage.googleapis.com'));
+  assert.equal(calls.filter((c) => c.url.includes('generativelanguage.googleapis.com')).length, 1);
+});
+
+test('仅配置 DeepSeek 时听写手写照片批改应直接拒绝并提示需要 Gemini，而打字提交走 DeepSeek', async () => {
+  const localDb = openDatabase(path.join(tmpDir, 'llm-vision-gate.db'));
+  let calledUrl = null;
+  const fetchImpl = async (url) => {
+    calledUrl = url;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              recognized_text: 'Bonjour.',
+              score: 95,
+              breakdown: { spelling: 40, accents: 20, grammar: 20, punctuation: 15 },
+              sentences: [{ index: 1, expected: 'Bonjour.', actual: 'Bonjour.', correct: true, issues: [] }],
+              overall_feedback_zh: '拼写基本正确。',
+            }),
+          },
+          finish_reason: 'stop',
+        }],
+        usage: { total_tokens: 30 },
+      }),
+      text: async () => '',
+    };
+  };
+
+  const llm = createLLM({
+    db: localDb, logger: logger(), fetchImpl,
+    resolveProviderKey: (p) => (p === 'deepseek' ? 'sk-only-ds' : null),
+  });
+
+  const photoRes = await llm.gradeDicteeSubmission({
+    passageFr: 'Bonjour.',
+    sentences: ['Bonjour.'],
+    submissionType: 'photo',
+    images: ['data:image/png;base64,iVBORw0KGgo='],
+  });
+  assert.equal(photoRes.available, false);
+  assert.equal(photoRes.reason, 'gemini_key_required_for_photo');
+  assert.equal(calledUrl, null);
+
+  const typed = await llm.gradeDicteeSubmission({
+    passageFr: 'Bonjour.',
+    sentences: ['Bonjour.'],
+    submissionType: 'text',
+    typedText: 'Bonjour.',
+  });
+  assert.equal(typed.available, true);
+  assert.equal(typed.provider, 'deepseek');
+  assert.equal(typed.data.score, 95);
+  assert.equal(calledUrl, 'https://api.deepseek.com/v1/chat/completions');
 });

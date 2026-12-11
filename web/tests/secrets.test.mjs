@@ -67,3 +67,45 @@ test('GEMINI_API_KEY 环境变量也可作为密钥回退源', () => {
   assert.equal(geminiStore.status().source, 'env');
   assert.equal(geminiStore.getApiKey(), 'AIza-env-gemini-fallback');
 });
+
+test('Gemini 与 DeepSeek 双密钥槽位可独立保存、删除且导出不包含任何加密字段', async () => {
+  const { default: nodeFs } = await import('node:fs');
+  const { default: nodeOs } = await import('node:os');
+  const { default: nodePath } = await import('node:path');
+  const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'francais-dual-secret-'));
+  const db = openDatabase(nodePath.join(dir, 'app.db'));
+  const store = createSecretStore({
+    db,
+    dataDir: dir,
+    env: { DEEPSEEK_API_KEY: 'sk-env-deepseek-9999' },
+  });
+
+  // 初始仅存在 DeepSeek 环境变量 Key，Gemini 为空
+  assert.equal(store.getApiKey('gemini'), null);
+  assert.equal(store.getApiKey('deepseek'), 'sk-env-deepseek-9999');
+  assert.equal(store.providerStatus('gemini').has_key, false);
+  assert.equal(store.providerStatus('deepseek').source, 'env');
+
+  // 独立写入 Gemini 与 DeepSeek 设置页 Key
+  store.setApiKey('AIza-saved-gemini-1234', 'gemini');
+  store.setApiKey('sk-saved-deepseek-5678', 'deepseek');
+  assert.equal(store.getApiKey('gemini'), 'AIza-saved-gemini-1234');
+  assert.equal(store.getApiKey('deepseek'), 'sk-saved-deepseek-5678');
+
+  const st = store.status();
+  assert.equal(st.providers.gemini.source, 'settings');
+  assert.equal(st.providers.deepseek.source, 'settings');
+
+  // 导出不包含任何加密字段
+  const { exportAll: exportDbAll } = await import('../server/db.mjs');
+  const exported = exportDbAll(db);
+  assert.equal(
+    exported.tables.settings.some((row) => String(row.key).startsWith('llm_api_key')),
+    false,
+  );
+
+  // 删除 DeepSeek 设置页 Key 不影响 Gemini，且回退到 DEEPSEEK_API_KEY 环境变量
+  store.deleteApiKey('deepseek');
+  assert.equal(store.getApiKey('gemini'), 'AIza-saved-gemini-1234');
+  assert.equal(store.getApiKey('deepseek'), 'sk-env-deepseek-9999');
+});

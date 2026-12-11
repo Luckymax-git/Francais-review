@@ -77,7 +77,7 @@ const logger = createLogger({
 const secrets = createSecretStore({ db, dataDir: config.dataDir, env: process.env });
 const llm = createLLM({
   db, logger, env: process.env, timeZone: config.timeZone,
-  resolveKey: () => secrets.getApiKey(),
+  resolveProviderKey: (provider) => secrets.getApiKey(provider),
 });
 const tts = createTtsService({ dataDir: config.dataDir, webRoot: WEB_ROOT, logger, env: process.env });
 const services = createServices({ content, db, logger, llm, secrets, tts, timeZone: config.timeZone });
