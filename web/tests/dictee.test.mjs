@@ -597,3 +597,112 @@ test('Gemini 4 多模态请求载荷封装：image_url 数组正确送达 API �
     env.close();
   }
 });
+
+test('听写批改只判定逗号/问号/感叹号/分号，自动过滤手写误点与句号相关错题并退还扣分', async () => {
+  let sentSystemPrompt = '';
+  const env = makeEnv({
+    llmMock: false,
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      sentSystemPrompt = String(body.messages?.find((m) => m.role === 'system')?.content || '');
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  recognized_text: 'Un. pantalon, tu viens. Oui. Bonjour. Un; deux',
+                  score: 80,
+                  breakdown: {
+                    spelling: { count: 1, deduction: 2 },
+                    accent: { count: 0, deduction: 0 },
+                    agreement: { count: 0, deduction: 0 },
+                    punctuation: { count: 6, deduction: 18 },
+                    missing_extra: { count: 0, deduction: 0 },
+                  },
+                  sentences: [
+                    {
+                      index: 1,
+                      expected: 'Un pantalon.',
+                      actual: 'Un. pantalon',
+                      perfect: false,
+                      issues: [
+                        { category: 'punctuation', expected: 'Un pantalon', actual: 'Un. pantalon', note_zh: '中间多写句号' },
+                        { category: 'punctuation', expected: 'pantalon.', actual: 'pantalon', note_zh: '句末漏写句号' },
+                      ],
+                    },
+                    {
+                      index: 2,
+                      expected: 'En promotion.',
+                      actual: 'En. promotion.',
+                      perfect: false,
+                      issues: [
+                        { category: 'spelling', expected: 'En promotion', actual: 'En. promotion', note_zh: '多余句点误判为拼写错' },
+                      ],
+                    },
+                    {
+                      index: 3,
+                      expected: 'Alors, tu viens ?',
+                      actual: 'Alors tu viens.',
+                      perfect: false,
+                      issues: [
+                        { category: 'punctuation', expected: 'Alors,', actual: 'Alors', note_zh: '漏写逗号' },
+                        { category: 'punctuation', expected: 'viens ?', actual: 'viens.', note_zh: '问号误写为句号' },
+                      ],
+                    },
+                    {
+                      index: 4,
+                      expected: 'Super ! Un ; deux.',
+                      actual: 'Super. Un deux',
+                      perfect: false,
+                      issues: [
+                        { category: 'punctuation', expected: 'Super !', actual: 'Super.', note_zh: '漏写感叹号' },
+                        { category: 'punctuation', expected: 'Un ;', actual: 'Un', note_zh: '漏写分号' },
+                      ],
+                    },
+                  ],
+                  overall_feedback_zh: '测试。',
+                }),
+              },
+            }],
+            usage: { total_tokens: 90 },
+          };
+        },
+      };
+    },
+  });
+
+  try {
+    const res = await env.llm.gradeDicteeSubmission({
+      passageFr: 'Un pantalon. En promotion. Alors, tu viens ? Super ! Un ; deux.',
+      sentences: ['Un pantalon.', 'En promotion.', 'Alors, tu viens ?', 'Super ! Un ; deux.'],
+      submissionType: 'photo',
+      images: ['data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q=='],
+    });
+
+    assert.equal(res.available, true);
+    assert.ok(sentSystemPrompt.includes('仅判断逗号 ,、问号 ?、感叹号 !、分号 ;'));
+    assert.ok(sentSystemPrompt.includes('忽略纸面噪点、墨点'));
+
+    // 第 1、2 句的句号/误点错题已全部清空并自动转为 perfect=true
+    assert.equal(res.data.sentences[0].perfect, true);
+    assert.equal(res.data.sentences[0].issues.length, 0);
+    assert.equal(res.data.sentences[1].perfect, true);
+    assert.equal(res.data.sentences[1].issues.length, 0);
+
+    // 第 3、4 句保留 , / ? / ! / ; 共 4 条有效标点错题
+    assert.equal(res.data.sentences[2].perfect, false);
+    assert.equal(res.data.sentences[2].issues.length, 2);
+    assert.equal(res.data.sentences[3].perfect, false);
+    assert.equal(res.data.sentences[3].issues.length, 2);
+
+    // spelling 被误判的 1 条句点错已清零并退分（2 分）；punctuation 从 6->4 条并按比例退还 6 分（18->12）
+    assert.deepEqual(res.data.breakdown.spelling, { count: 0, deduction: 0 });
+    assert.deepEqual(res.data.breakdown.punctuation, { count: 4, deduction: 12 });
+    assert.equal(res.data.score, 88);
+  } finally {
+    env.close();
+  }
+});

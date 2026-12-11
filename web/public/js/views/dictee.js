@@ -21,7 +21,7 @@ const BREAKDOWN_LABELS = [
   ['spelling', '单词拼写'],
   ['accent', '重音 / 软音符'],
   ['agreement', '性数 / 变位配合'],
-  ['punctuation', '标点与大小写'],
+  ['punctuation', '标点（, ? ! ;）'],
   ['missing_extra', '漏词 / 多词'],
 ];
 

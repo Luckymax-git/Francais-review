@@ -1145,6 +1145,39 @@ ${candidateText || '（无）'}`,
     };
   }
 
+  const KEPT_DICTEE_PUNCT_RE = /[,?!;]|逗号|问号|感叹号|叹号|分号|virgule|interrogation|exclamation|point-virgule/i;
+
+  function stripDicteeStrayDots(text) {
+    return String(text || '')
+      .replace(/[.。·•…]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function isIgnoredDicteePeriodOrPunctIssue(issue) {
+    if (!issue || typeof issue !== 'object') return false;
+    const category = String(issue.category || '');
+    const expected = String(issue.expected || '');
+    const actual = String(issue.actual || '');
+    const noteZh = String(issue.note_zh || '');
+
+    if (category === 'punctuation') {
+      const hasKept = KEPT_DICTEE_PUNCT_RE.test(expected)
+        || KEPT_DICTEE_PUNCT_RE.test(actual)
+        || KEPT_DICTEE_PUNCT_RE.test(noteZh);
+      if (!hasKept) return true;
+    }
+
+    if (expected && actual && expected !== actual) {
+      const stripPunctDiff = (s) => s.replace(/[^,?!;]/g, '');
+      if (stripPunctDiff(expected) === stripPunctDiff(actual)
+        && stripDicteeStrayDots(expected) === stripDicteeStrayDots(actual)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function normalizeDicteeGradeResult(raw, sentences = []) {
     const categories = ['spelling', 'accent', 'agreement', 'punctuation', 'missing_extra'];
     const breakdown = {};
@@ -1155,26 +1188,69 @@ ${candidateText || '（无）'}`,
         deduction: Math.max(0, Math.round(Number(src.deduction) || 0)),
       };
     }
+
+    const origByCat = Object.fromEntries(categories.map((c) => [c, 0]));
+    const keptByCat = Object.fromEntries(categories.map((c) => [c, 0]));
+    const removedByCat = Object.fromEntries(categories.map((c) => [c, 0]));
+    let totalRemoved = 0;
+
     const cleanSentences = Array.isArray(raw?.sentences) && raw.sentences.length
-      ? raw.sentences.map((s, idx) => ({
-        index: Number(s?.index) || (idx + 1),
-        expected: String(s?.expected ?? sentences[idx] ?? ''),
-        actual: String(s?.actual ?? ''),
-        perfect: Boolean(s?.perfect),
-        issues: Array.isArray(s?.issues)
-          ? s.issues.slice(0, 20).map((it) => ({
-            category: categories.includes(it?.category) ? it.category : 'spelling',
-            expected: String(it?.expected || ''),
-            actual: String(it?.actual || ''),
-            note_zh: String(it?.note_zh || ''),
-          }))
-          : [],
-      }))
+      ? raw.sentences.map((s, idx) => {
+        const rawIssues = Array.isArray(s?.issues) ? s.issues.slice(0, 20) : [];
+        const normalizedIssues = rawIssues.map((it) => ({
+          category: categories.includes(it?.category) ? it.category : 'spelling',
+          expected: String(it?.expected || ''),
+          actual: String(it?.actual || ''),
+          note_zh: String(it?.note_zh || ''),
+        }));
+        const keptIssues = [];
+        for (const it of normalizedIssues) {
+          origByCat[it.category] += 1;
+          if (isIgnoredDicteePeriodOrPunctIssue(it)) {
+            removedByCat[it.category] += 1;
+            totalRemoved += 1;
+          } else {
+            keptByCat[it.category] += 1;
+            keptIssues.push(it);
+          }
+        }
+        const perfect = normalizedIssues.length > 0 && keptIssues.length === 0
+          ? true
+          : Boolean(s?.perfect);
+        return {
+          index: Number(s?.index) || (idx + 1),
+          expected: String(s?.expected ?? sentences[idx] ?? ''),
+          actual: String(s?.actual ?? ''),
+          perfect,
+          issues: keptIssues,
+        };
+      })
       : sentences.map((s, idx) => ({ index: idx + 1, expected: s, actual: '', perfect: false, issues: [] }));
+
+    let score = Math.max(0, Math.min(100, Math.round(Number(raw?.score) || 0)));
+    if (totalRemoved > 0) {
+      let refunded = 0;
+      for (const cat of categories) {
+        if (removedByCat[cat] <= 0) continue;
+        const origCount = origByCat[cat];
+        const keptCount = keptByCat[cat];
+        const origDed = breakdown[cat].deduction;
+        const newDed = keptCount === 0
+          ? 0
+          : (origCount > 0 ? Math.round(origDed * (keptCount / origCount)) : origDed);
+        refunded += Math.max(0, origDed - newDed);
+        breakdown[cat] = { count: keptCount, deduction: newDed };
+      }
+      score = Math.max(0, Math.min(100, Math.round(score + refunded)));
+      const totalKept = cleanSentences.reduce((sum, s) => sum + s.issues.length, 0);
+      if (totalKept === 0 && cleanSentences.length > 0 && cleanSentences.every((s) => s.perfect)) {
+        score = 100;
+      }
+    }
 
     return {
       recognized_text: String(raw?.recognized_text || ''),
-      score: Math.max(0, Math.min(100, Math.round(Number(raw?.score) || 0))),
+      score,
       breakdown,
       sentences: cleanSentences,
       overall_feedback_zh: String(raw?.overall_feedback_zh || ''),
@@ -1252,10 +1328,10 @@ ${candidateText || '（无）'}`,
     const system = [
       '你是严谨的法语专业教师，正在批改中国学生的法语听写（Dictée）作业。',
       '请严格按以下两步工作，并只输出合法 JSON，不要输出 Markdown 代码块或任何多余文字：',
-      '第一步：如果收到手写照片，先忠实 OCR 转写照片中的手写法语全文。务必忠实还原学生真实的拼写、重音符号（é/è/ê/à/ç/œ）、性数词尾与标点——绝不要替学生自动改错或脑补！如果有多张图片，按图序连贯转写。',
+      '第一步：如果收到手写照片，先忠实 OCR 转写照片中的手写法语全文。务必忠实还原学生真实的拼写、重音符号（é/è/ê/à/ç/œ）、性数词尾与标点——绝不要替学生自动改错或脑补！同时忽略纸面噪点、墨点、笔锋落点或手写误点，绝不要把孤立圆点误识别为句号（.）或用它拆断句子。如果有多张图片，按图序连贯转写。',
       '第二步：将转写文本（或学生直接提交的文本）逐句对照【标准法语原文】打分与纠错：',
       '- 满分 100 分；',
-      '- 错误归入 5 类：spelling（单词拼写）、accent（重音与软音符）、agreement（性数与动词变位配合）、punctuation（标点与句首大写）、missing_extra（漏词或多词）。',
+      '- 错误归入 5 类：spelling（单词拼写）、accent（重音与软音符）、agreement（性数与动词变位配合）、punctuation（仅判断逗号 ,、问号 ?、感叹号 !、分号 ; 是否正确；严禁对句号 . 的缺失、多余或误点扣分，也不得在 issues 中报告任何句号相关错误）、missing_extra（漏词或多词）。',
       'JSON 输出结构：',
       '{"recognized_text":"忠实转写原文","score":88,"breakdown":{"spelling":{"count":0,"deduction":0},"accent":{"count":1,"deduction":2},"agreement":{"count":1,"deduction":5},"punctuation":{"count":0,"deduction":0},"missing_extra":{"count":0,"deduction":0}},"sentences":[{"index":1,"expected":"标准句1","actual":"识别句1","perfect":false,"issues":[{"category":"accent","expected":"marché","actual":"marche","note_zh":"漏写闭音符 é"}]}],"overall_feedback_zh":"中文整体点评与改进建议"}。',
       '只返回 JSON。',
