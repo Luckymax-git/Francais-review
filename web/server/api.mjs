@@ -90,7 +90,7 @@ function clientIp(req) {
   return req.socket?.remoteAddress || '';
 }
 
-export function createRouter({ services, admin, content, db, logger, llm, tts = null, drill = null, dictee = null, config }) {
+export function createRouter({ services, admin, content, db, logger, llm, tts = null, drill = null, dictee = null, articles = null, config }) {
   const publicRoot = path.resolve(config.publicDir);
   const keyActionTimes = new Map();
 
@@ -992,6 +992,93 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
     if (dicteeDetailMatch && method === 'GET') {
       if (!dictee) throw Object.assign(new Error('dictee_unavailable'), { status: 503 });
       sendJson(res, 200, dictee.getSession(decodeURIComponent(dicteeDetailMatch[1])));
+      return true;
+    }
+
+    if (method === 'GET' && pathname === '/api/articles') {
+      if (!articles) throw Object.assign(new Error('articles_unavailable'), { status: 503 });
+      sendJson(res, 200, articles.listArticles());
+      return true;
+    }
+    if (method === 'POST' && pathname === '/api/articles/ocr') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!articles) throw Object.assign(new Error('articles_unavailable'), { status: 503 });
+      const body = await readJson(req, 12 * 1024 * 1024);
+      sendJson(res, 200, await articles.ocrImages({
+        images: Array.isArray(body.images) ? body.images : [],
+        requestId,
+      }));
+      return true;
+    }
+    if (method === 'POST' && pathname === '/api/articles') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!articles) throw Object.assign(new Error('articles_unavailable'), { status: 503 });
+      const body = await readJson(req, 1024 * 1024);
+      sendJson(res, 200, await articles.createArticle({
+        title: body.title || '',
+        lessonNo: body.lesson_no ?? null,
+        rawText: body.raw_text || '',
+        sourceType: body.source_type || 'text',
+        requestId,
+      }));
+      return true;
+    }
+    const articleQuizAnswerMatch = pathname.match(/^\/api\/articles\/quiz\/([^/]+)\/answer$/);
+    if (articleQuizAnswerMatch && method === 'POST') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!articles) throw Object.assign(new Error('articles_unavailable'), { status: 503 });
+      const body = await readJson(req);
+      sendJson(res, 200, await articles.submitQuizAnswer(decodeURIComponent(articleQuizAnswerMatch[1]), {
+        questionId: body.question_id,
+        answer: body.answer,
+        requestId,
+      }));
+      return true;
+    }
+    const articleCollectMatch = pathname.match(/^\/api\/articles\/([^/]+)\/collect-vocab$/);
+    if (articleCollectMatch && method === 'POST') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!articles) throw Object.assign(new Error('articles_unavailable'), { status: 503 });
+      const body = await readJson(req).catch(() => ({}));
+      sendJson(res, 200, articles.collectVocabToDrill(decodeURIComponent(articleCollectMatch[1]), {
+        vocabIds: Array.isArray(body.vocab_ids) ? body.vocab_ids : [],
+      }));
+      return true;
+    }
+    const articleQuizStartMatch = pathname.match(/^\/api\/articles\/([^/]+)\/quiz\/start$/);
+    if (articleQuizStartMatch && method === 'POST') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!articles) throw Object.assign(new Error('articles_unavailable'), { status: 503 });
+      const body = await readJson(req).catch(() => ({}));
+      sendJson(res, 200, articles.startQuiz({
+        articleId: decodeURIComponent(articleQuizStartMatch[1]),
+        stage: Number(body.stage) || 1,
+        sequence: Boolean(body.sequence),
+        scope: body.scope || 'auto',
+      }));
+      return true;
+    }
+    const articleDetailMatch = pathname.match(/^\/api\/articles\/([^/]+)$/);
+    if (articleDetailMatch && method === 'GET') {
+      if (!articles) throw Object.assign(new Error('articles_unavailable'), { status: 503 });
+      sendJson(res, 200, articles.getArticle(decodeURIComponent(articleDetailMatch[1])));
+      return true;
+    }
+    if (articleDetailMatch && method === 'PATCH') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!articles) throw Object.assign(new Error('articles_unavailable'), { status: 503 });
+      const body = await readJson(req).catch(() => ({}));
+      sendJson(res, 200, articles.updateArticle(decodeURIComponent(articleDetailMatch[1]), {
+        title: body.title,
+        lessonNo: body.lesson_no,
+        pinnedSentences: body.pinned_sentences,
+      }));
+      return true;
+    }
+    if (articleDetailMatch && method === 'DELETE') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!articles) throw Object.assign(new Error('articles_unavailable'), { status: 503 });
+      sendJson(res, 200, articles.deleteArticle(decodeURIComponent(articleDetailMatch[1])));
       return true;
     }
 

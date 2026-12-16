@@ -384,6 +384,45 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
     return SUPPLEMENTARY_NOUNS_LESSON;
   }
 
+  function loadCustomDrillItems() {
+    try {
+      const rows = db.prepare('SELECT * FROM drill_custom_words ORDER BY created_at ASC').all();
+      return rows.map((row, idx) => {
+        const zhSynonyms = (() => {
+          try { const a = JSON.parse(row.zh_synonyms_json || '[]'); return Array.isArray(a) ? a : []; } catch { return []; }
+        })();
+        const accepted = (() => {
+          try { const a = JSON.parse(row.accepted_json || '[]'); return Array.isArray(a) ? a : []; } catch { return []; }
+        })();
+        const rule = row.grading_rule || 'relaxed_phrase';
+        const customItem = {
+          order: 1000 + idx,
+          word_id: row.word_id,
+          lesson_id: SUPPLEMENTARY_NOUNS_LESSON,
+          category: row.category || '课文生词',
+          sub_group: row.sub_group || '课文生词',
+          lemma: row.lemma,
+          pos_raw: row.pos_raw || 'expr.',
+          gender: row.gender || 'none',
+          h_aspire: false,
+          answer_display: row.answer_display,
+          sense_zh: row.sense_zh,
+          fr_speech: row.fr_speech || row.answer_display,
+          zh_speech: row.zh_speech || row.sense_zh,
+          zh_synonyms: zhSynonyms,
+          accepted: accepted.length ? accepted : [row.answer_display || row.lemma],
+          grading_rule: rule,
+          note: row.note || '',
+          in_l9: false,
+        };
+        customItem.rule_hint = ruleHintOf(customItem);
+        return customItem;
+      });
+    } catch {
+      return [];
+    }
+  }
+
   function loadItems(lessonId = SUPPLEMENTARY_NOUNS_LESSON) {
     void lessonId;
     const clothingItems = Array.isArray(content?.lesson97Seed?.items) ? content.lesson97Seed.items : [];
@@ -443,7 +482,7 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
       };
     });
 
-    return [...mappedHousing, ...mappedClothing, ...mappedSupp];
+    return [...mappedHousing, ...mappedClothing, ...mappedSupp, ...loadCustomDrillItems()];
   }
 
   function clearedMap() {

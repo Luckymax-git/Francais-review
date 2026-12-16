@@ -1,0 +1,753 @@
+{
+  "version": 1,
+  "articles": [
+    {
+      "id": "seed-lesson-11",
+      "lesson_no": 11,
+      "title": "第 11 课 · Fille au pair / Journal de Xiaomei",
+      "source_type": "seed",
+      "raw_text": "Fille au pair\n- Bonjour, Monsieur Dubois. Je suis Xiaomei, la jeune fille au pair.\n- Je vous ouvre. C'est au cinquième étage, à droite.\nBonjour ! Bienvenue ! Entrez, entrez. Je suis Martin Dubois.\nLes enfants sont à l'école, ils finissent à 4h et ma femme va rentrer avec eux.\nVoulez-vous boire quelque chose ?\n- Je voudrais bien un verre d'eau s'il vous plaît. Merci. C'est grand chez vous.\n- Venez, je vais vous montrer l'appartement.\nC'est le salon, la cuisine est à gauche.\nVoici la chambre de Valentin, l'aîné.\n- C'est lui sur la photo ? Il est mignon. Quel âge a-t-il ?\n- Il va avoir 8 ans en octobre. C'est un garçon très calme.\nEn face de sa chambre, c'est celle de son petit frère, Raphaël.\nC'est chouette d'avoir sa propre chambre. Je vois que Raphaël est un grand sportif.\n- C'est sa passion. Ils sont différents, les deux enfants.\nLe grand plaisir de Valentin, ce sont les livres. Il peut passer des heures à lire.\nRaphaël, il est fou de sport.\nVoici mon bureau. Je travaille ici le soir.\n- Vous faites aussi de la peinture ?\n- Non, c'est l'atelier de ma femme qui est une grande passionnée de peinture.\nElle peint beaucoup pendant le temps libre. Elle est douée.\nLa semaine prochaine, nous allons organiser une exposition pour elle.\n- C'est votre chambre ?\n- Non, cette pièce est pour vous. Notre chambre est de l'autre côté du salon.\nLa salle de bains et les toilettes, que vous allez partager avec les enfants, sont au bout du couloir.\nVous voulez poser vos affaires ? Je vous laisse.\n- Merci. À tout à l'heure.\n\nJournal de Xiaomei\nJ'ai une chambre agréable que j'aime beaucoup.\nElle fait 12 mètres carrés environ.\nC'est très ensoleillé parce qu'elle est orientée vers le sud.\nC'est bien meublé.\nJ'ai un lit, un bureau, une chaise, des étagères pour mes livres et un placard pour mes affaires.\nQuel bonheur de pouvoir lire dans mon fauteuil sous le soleil.\nMa chambre donne sur une école.\nDe ma fenêtre, je vois la cour de l'école et j'entends les cris et les rires des enfants.\nLe calme revient quand l'école finit à 4 heures.",
+      "analysis": {
+        "summary_zh": "本课分为对话《互惠生》（Fille au pair）与《小美日记》（Journal de Xiaomei）两部分：前者讲述小美初到杜波依斯家、主人介绍公寓格局与两个孩子爱好的对话；后者描写小美自己朝南、阳光充足且面向学校操场的房间。",
+        "sections": [
+          { "title": "Fille au pair", "start_index": 1, "end_index": 26 },
+          { "title": "Journal de Xiaomei", "start_index": 27, "end_index": 35 }
+        ],
+        "sentences": [
+          {
+            "index": 1,
+            "section": "Fille au pair",
+            "speaker": "Xiaomei",
+            "fr": "- Bonjour, Monsieur Dubois. Je suis Xiaomei, la jeune fille au pair.",
+            "zh": "——您好，杜波依斯先生。我是小美，新来的互惠生。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s1_v1", "surface": "au pair", "lemma": "au pair", "pos": "loc.", "gender": "none", "meaning_zh": "互惠生（食宿交换照顾家庭的）", "is_unknown": true, "is_phrase": true, "note_zh": "une jeune fille au pair 常指住家互惠生" }
+            ],
+            "grammar_points": [
+              { "title": "职业/身份作同位语说明", "span": "Je suis Xiaomei, la jeune fille au pair.", "explanation_zh": "用定冠词 la + jeune fille au pair 作同位语补充说明双方事先已约定好的互惠生身份。" }
+            ],
+            "cloze": {
+              "prompt_fr": "Je suis Xiaomei, la jeune fille ___ pair.",
+              "answer": "au",
+              "accepted": ["au"],
+              "hint_zh": "固定短语 fille au pair（互惠生）中的缩合介词",
+              "focus": "phrase"
+            }
+          },
+          {
+            "index": 2,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "- Je vous ouvre. C'est au cinquième étage, à droite.",
+            "zh": "——我给您开门。就在六楼（法国五层），右手边。",
+            "is_key_sentence": true,
+            "key_reason_zh": "包含间接宾语人称代词 vous 前置 + 楼层介词 au + 方位表达 à droite",
+            "vocab": [
+              { "id": "s2_v1", "surface": "ouvre", "lemma": "ouvrir", "pos": "v.t.", "gender": "none", "meaning_zh": "打开（门）", "is_unknown": false, "is_phrase": false, "note_zh": "ouvrir 变位：j'ouvre" }
+            ],
+            "grammar_points": [
+              { "title": "间接宾语代词 vous 前置", "span": "Je vous ouvre.", "explanation_zh": "ouvrir à qn 表示“为某人开门”；将间接宾语 vous 放在变位动词 ouvre 前，意为“我给您开门”。" },
+              { "title": "楼层介词 au", "span": "au cinquième étage", "explanation_zh": "表示“在第几层”用 au + 序数词 + étage（法国五层对应中国六楼）。" }
+            ],
+            "cloze": {
+              "prompt_fr": "Je ___ ouvre. C'est au cinquième étage, à droite.",
+              "answer": "vous",
+              "accepted": ["vous"],
+              "hint_zh": "“我给您开门”中的人称代词宾语（置于动词前）",
+              "focus": "grammar"
+            }
+          },
+          {
+            "index": 3,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "Bonjour ! Bienvenue ! Entrez, entrez. Je suis Martin Dubois.",
+            "zh": "您好！欢迎！快请进，快请进。我是马丁·杜波依斯。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s3_v1", "surface": "Bienvenue", "lemma": "bienvenue", "pos": "n.f./interj.", "gender": "f", "meaning_zh": "欢迎", "is_unknown": true, "is_phrase": false, "note_zh": "欢迎光临常用 Bienvenue !" }
+            ],
+            "grammar_points": [
+              { "title": "命令式 Entrez", "span": "Entrez, entrez.", "explanation_zh": "动词 entrer 的您称命令式（无主语 vous），连续重复表示热情邀请“快请进”。" }
+            ],
+            "cloze": null
+          },
+          {
+            "index": 4,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "Les enfants sont à l'école, ils finissent à 4h et ma femme va rentrer avec eux.",
+            "zh": "孩子们在学校，他们四点放学，我太太会和他们一起回来。",
+            "is_key_sentence": true,
+            "key_reason_zh": "涵盖第二组规则动词 finissent、最近将来时 va rentrer、以及介词后重读代词 eux",
+            "vocab": [
+              { "id": "s4_v1", "surface": "rentrer", "lemma": "rentrer", "pos": "v.i.", "gender": "none", "meaning_zh": "回家，回来", "is_unknown": false, "is_phrase": false, "note_zh": "从外面回到家或原处常用 rentrer" }
+            ],
+            "grammar_points": [
+              { "title": "最近将来时 aller + 动词原形", "span": "ma femme va rentrer", "explanation_zh": "表示即将发生的事（将要……），用 aller 的现在时 + 动词不定式。" },
+              { "title": "重读人称代词 eux", "span": "avec eux", "explanation_zh": "在介词 avec 后指代阳性复数 les enfants，必须用重读人称代词 eux（不能用 ils）。" }
+            ],
+            "cloze": {
+              "prompt_fr": "Les enfants sont à l'école, ils finissent à 4h et ma femme va rentrer avec ___.",
+              "answer": "eux",
+              "accepted": ["eux"],
+              "hint_zh": "介词 avec 后指代阳性复数“他们”的重读人称代词",
+              "focus": "grammar"
+            }
+          },
+          {
+            "index": 5,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "Voulez-vous boire quelque chose ?",
+            "zh": "您想喝点什么吗？",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s5_v1", "surface": "boire", "lemma": "boire", "pos": "v.t.", "gender": "none", "meaning_zh": "喝，饮用", "is_unknown": false, "is_phrase": false, "note_zh": "" },
+              { "id": "s5_v2", "surface": "quelque chose", "lemma": "quelque chose", "pos": "pron.", "gender": "none", "meaning_zh": "某物，一点东西", "is_unknown": false, "is_phrase": true, "note_zh": "" }
+            ],
+            "grammar_points": [
+              { "title": "主谓倒装疑问", "span": "Voulez-vous", "explanation_zh": "正式/礼貌疑问句中将主语代词 vous 置于变位动词 voulez 后，中间加连字符。" }
+            ],
+            "cloze": null
+          },
+          {
+            "index": 6,
+            "section": "Fille au pair",
+            "speaker": "Xiaomei",
+            "fr": "- Je voudrais bien un verre d'eau s'il vous plaît. Merci. C'est grand chez vous.",
+            "zh": "——我想喝一杯水，谢谢。您家里真宽敞啊。",
+            "is_key_sentence": true,
+            "key_reason_zh": "礼貌点单标准句 Je voudrais bien + 量词短语 un verre d'eau + chez vous 表达“在您家”",
+            "vocab": [
+              { "id": "s6_v1", "surface": "chez vous", "lemma": "chez", "pos": "prép.", "gender": "none", "meaning_zh": "在您家", "is_unknown": false, "is_phrase": true, "note_zh": "chez + 重读代词表示“在某人家里”" }
+            ],
+            "grammar_points": [
+              { "title": "条件式礼貌请求 Je voudrais bien", "span": "Je voudrais bien un verre d'eau", "explanation_zh": "用 vouloir 的条件式现在时 voudrais（常加 bien）表达比 je veux 更客气委婉的“我想要”。" },
+              { "title": "数量名词后用 de（非 du）", "span": "un verre d'eau", "explanation_zh": "量词 un verre 后接物质名词用纯介词 de（在元音前省音为 d'）。" }
+            ],
+            "cloze": {
+              "prompt_fr": "- Je voudrais bien un verre ___ eau s'il vous plaît.",
+              "answer": "d'",
+              "accepted": ["d'", "d’"],
+              "hint_zh": "量词 un verre 后在元音前省音的介词（带撇号）",
+              "focus": "prep"
+            }
+          },
+          {
+            "index": 7,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "- Venez, je vais vous montrer l'appartement.",
+            "zh": "——来，我带您参观一下公寓。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s7_v1", "surface": "montrer", "lemma": "montrer", "pos": "v.t.", "gender": "none", "meaning_zh": "展示，给……看", "is_unknown": false, "is_phrase": false, "note_zh": "montrer qch à qn 给某人看某物" }
+            ],
+            "grammar_points": [
+              { "title": "最近将来时中的代词位置", "span": "je vais vous montrer", "explanation_zh": "“助动词 + 不定式”结构中，宾语人称代词 vous 必须放在不定式 montrer 之前（不可放在 vais 前）。" }
+            ],
+            "cloze": {
+              "prompt_fr": "- Venez, je vais ___ montrer l'appartement.",
+              "answer": "vous",
+              "accepted": ["vous"],
+              "hint_zh": "“我带您看”——注意代词要放在不定式 montrer 前",
+              "focus": "grammar"
+            }
+          },
+          {
+            "index": 8,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "C'est le salon, la cuisine est à gauche.",
+            "zh": "这是客厅，厨房在左边。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [],
+            "grammar_points": [
+              { "title": "绝对方位 à gauche", "span": "la cuisine est à gauche", "explanation_zh": "不接参照名词时只用 à gauche；若后面要接具体名词（如“在客厅左边”），则补上 de：à gauche du salon。" }
+            ],
+            "cloze": null
+          },
+          {
+            "index": 9,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "Voici la chambre de Valentin, l'aîné.",
+            "zh": "这是老大瓦朗坦的房间。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s9_v1", "surface": "l'aîné", "lemma": "aîné", "pos": "n.m./adj.", "gender": "m", "meaning_zh": "长子，老大（排行最大的）", "is_unknown": true, "is_phrase": false, "note_zh": "注意长音符 î；阴性为 l'aînée（长女）" }
+            ],
+            "grammar_points": [
+              { "title": "长音符名词 l'aîné", "span": "Valentin, l'aîné", "explanation_zh": "aîné 作名词表“长兄/老大”，作同位语介绍家里孩子排行。" }
+            ],
+            "cloze": {
+              "prompt_fr": "Voici la chambre de Valentin, l'___.",
+              "answer": "aîné",
+              "accepted": ["aîné"],
+              "hint_zh": "“老大/长子”（注意字母 i 上的长音符 î 和结尾闭音符 é）",
+              "focus": "vocab"
+            }
+          },
+          {
+            "index": 10,
+            "section": "Fille au pair",
+            "speaker": "Xiaomei",
+            "fr": "- C'est lui sur la photo ? Il est mignon. Quel âge a-t-il ?",
+            "zh": "——照片上就是他吗？他真可爱。他几岁了？",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s10_v1", "surface": "mignon", "lemma": "mignon", "pos": "adj.", "gender": "m", "meaning_zh": "可爱的，乖巧的", "is_unknown": true, "is_phrase": false, "note_zh": "阴性为 mignonne（双写 n + e）" }
+            ],
+            "grammar_points": [
+              { "title": "C'est + 重读代词 强调“就是他”", "span": "C'est lui sur la photo ?", "explanation_zh": "辨认人时用 C'est lui / elle（重读代词），搭配 sur la photo“在照片上”。" },
+              { "title": "倒装疑问增音字母 -t-", "span": "Quel âge a-t-il ?", "explanation_zh": "元音结尾动词 a 与 il/elle 倒装时，中间必须加 -t- 便于连读。" }
+            ],
+            "cloze": {
+              "prompt_fr": "- C'est lui sur la photo ? Il est ___. Quel âge a-t-il ?",
+              "answer": "mignon",
+              "accepted": ["mignon"],
+              "hint_zh": "形容小男孩“可爱的”",
+              "focus": "vocab"
+            }
+          },
+          {
+            "index": 11,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "- Il va avoir 8 ans en octobre. C'est un garçon très calme.",
+            "zh": "——他到十月就满八岁了。他是个非常文静的男孩。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s11_v1", "surface": "calme", "lemma": "calme", "pos": "adj.", "gender": "none", "meaning_zh": "文静的，安静的，沉着的", "is_unknown": true, "is_phrase": false, "note_zh": "阴阳性同形，以哑音 e 结尾" }
+            ],
+            "grammar_points": [
+              { "title": "月份前固定用 en", "span": "en octobre", "explanation_zh": "表示在某个月份一律用介词 en（不加冠词）：en janvier, en octobre。" }
+            ],
+            "cloze": null
+          },
+          {
+            "index": 12,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "En face de sa chambre, c'est celle de son petit frère, Raphaël.",
+            "zh": "在他房间对面，是他弟弟拉斐尔的房间。",
+            "is_key_sentence": true,
+            "key_reason_zh": "高价值结构：方位介词短语 en face de + 指示代词 celle de 避免重复 chambre",
+            "vocab": [
+              { "id": "s12_v1", "surface": "celle", "lemma": "celui", "pos": "pron.dém.", "gender": "f", "meaning_zh": "那一个（指代阴性单数）", "is_unknown": true, "is_phrase": false, "note_zh": "阴性单数用 celle，后接 de + 名词" }
+            ],
+            "grammar_points": [
+              { "title": "指示代词 celle de 替代前文名词", "span": "c'est celle de son petit frère", "explanation_zh": "为避免重复 la chambre（阴性单数），用指示代词 celle 代替 la chambre；若原词为阳性单数用 celui，复数用 ceux / celles。" }
+            ],
+            "cloze": {
+              "prompt_fr": "En face de sa chambre, c'est ___ de son petit frère, Raphaël.",
+              "answer": "celle",
+              "accepted": ["celle"],
+              "hint_zh": "指代前文阴性单数名词 chambre 的指示代词",
+              "focus": "grammar"
+            }
+          },
+          {
+            "index": 13,
+            "section": "Fille au pair",
+            "speaker": "Xiaomei",
+            "fr": "C'est chouette d'avoir sa propre chambre. Je vois que Raphaël est un grand sportif.",
+            "zh": "能有自己的房间真棒。我看出拉斐尔是个非常热爱运动的孩子。",
+            "is_key_sentence": true,
+            "key_reason_zh": "包含口语高频赞叹 C'est chouette de + inf. + propre 表“自己的” + noun un sportif",
+            "vocab": [
+              { "id": "s13_v1", "surface": "chouette", "lemma": "chouette", "pos": "adj.", "gender": "none", "meaning_zh": "真棒的，极好的（口语）", "is_unknown": true, "is_phrase": false, "note_zh": "C'est chouette ! 太棒了！" },
+              { "id": "s13_v2", "surface": "propre", "lemma": "propre", "pos": "adj.", "gender": "none", "meaning_zh": "自己的（置于名词前）", "is_unknown": true, "is_phrase": false, "note_zh": "注意语序：放名词前表“自己的”（sa propre chambre），放名词后表“干净的”" },
+              { "id": "s13_v3", "surface": "sportif", "lemma": "sportif", "pos": "n.m./adj.", "gender": "m", "meaning_zh": "热爱运动的人，运动员", "is_unknown": true, "is_phrase": false, "note_zh": "阴性为 sportive（-f 变 -ve）" }
+            ],
+            "grammar_points": [
+              { "title": "C'est + 形容词 + de + 动词原形", "span": "C'est chouette d'avoir", "explanation_zh": "作形式主语表达评价“做某事真是太……了”，固定接介词 de + 不定式。" },
+              { "title": "propre 位置不同词义不同", "span": "sa propre chambre", "explanation_zh": "主有形容词 + propre + 名词 意为“自己的……”；chambre propre 则是“干净的房间”。" }
+            ],
+            "cloze": {
+              "prompt_fr": "C'est chouette ___ avoir sa propre chambre.",
+              "answer": "d'",
+              "accepted": ["d'", "d’"],
+              "hint_zh": "C'est + 形容词 + 介词 + 动词原形（在元音前省音）",
+              "focus": "grammar"
+            }
+          },
+          {
+            "index": 14,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "- C'est sa passion. Ils sont différents, les deux enfants.",
+            "zh": "——那是他的热衷爱好。他们俩个孩子性格很不一样。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s14_v1", "surface": "passion", "lemma": "passion", "pos": "n.f.", "gender": "f", "meaning_zh": "酷爱，热衷，激情", "is_unknown": true, "is_phrase": false, "note_zh": "" },
+              { "id": "s14_v2", "surface": "différents", "lemma": "différent", "pos": "adj.", "gender": "m", "meaning_zh": "不同的", "is_unknown": false, "is_phrase": false, "note_zh": "" }
+            ],
+            "grammar_points": [
+              { "title": "右置同位语强调复数主语", "span": "Ils sont différents, les deux enfants.", "explanation_zh": "先用代词 ils 起句，句末再用逗号补出具体所指 les deux enfants，是法语口语常见语序。" }
+            ],
+            "cloze": null
+          },
+          {
+            "index": 15,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "Le grand plaisir de Valentin, ce sont les livres. Il peut passer des heures à lire.",
+            "zh": "瓦朗坦最大的乐趣就是看书。他能花好几个小时连续读书。",
+            "is_key_sentence": true,
+            "key_reason_zh": "ce sont 复数配合 + 核心搭配 passer + 时间 + à + faire qch（花时间做某事）",
+            "vocab": [
+              { "id": "s15_v1", "surface": "plaisir", "lemma": "plaisir", "pos": "n.m.", "gender": "m", "meaning_zh": "乐趣，愉快", "is_unknown": false, "is_phrase": false, "note_zh": "" },
+              { "id": "s15_v2", "surface": "passer des heures à", "lemma": "passer ... à", "pos": "loc.v.", "gender": "none", "meaning_zh": "花好几个小时做某事", "is_unknown": true, "is_phrase": true, "note_zh": "passer + 时间段 + à + 不定式（注意介词用 à）" }
+            ],
+            "grammar_points": [
+              { "title": "C'est / Ce sont 单复数配合", "span": "ce sont les livres", "explanation_zh": "当表语是复数名词 les livres 时，要用 ce sont 而不是 c'est。" },
+              { "title": "passer + 时间 + à + inf.", "span": "passer des heures à lire", "explanation_zh": "表示“花费……时间做某事”，动词原形前固定使用介词 à。" }
+            ],
+            "cloze": {
+              "prompt_fr": "Il peut passer des heures ___ lire.",
+              "answer": "à",
+              "accepted": ["à"],
+              "hint_zh": "passer + 时间 + 介词 + 动词原形（花时间做某事）",
+              "focus": "prep"
+            }
+          },
+          {
+            "index": 16,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "Raphaël, il est fou de sport.",
+            "zh": "至于拉斐尔，他对运动非常痴迷。",
+            "is_key_sentence": true,
+            "key_reason_zh": "实用地道短语 être fou / folle de + 名词（对……着迷）",
+            "vocab": [
+              { "id": "s16_v1", "surface": "fou de", "lemma": "être fou de", "pos": "loc.adj.", "gender": "m", "meaning_zh": "对……极度痴迷，疯狂喜欢", "is_unknown": true, "is_phrase": true, "note_zh": "阴性形式为 folle de；元音前阳性也写作 fol" }
+            ],
+            "grammar_points": [
+              { "title": "左置主题重复主语", "span": "Raphaël, il est fou de sport.", "explanation_zh": "将主语人名提至句首并加逗号强调对比，后面再接代词 il。" }
+            ],
+            "cloze": {
+              "prompt_fr": "Raphaël, il est ___ de sport.",
+              "answer": "fou",
+              "accepted": ["fou"],
+              "hint_zh": "être ___ de（对某事极度痴迷/疯狂）",
+              "focus": "phrase"
+            }
+          },
+          {
+            "index": 17,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "Voici mon bureau. Je travaille ici le soir.",
+            "zh": "这是我的书房。我晚上通常在这里办公。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [],
+            "grammar_points": [
+              { "title": "le + 时段 表示“每逢……”", "span": "le soir", "explanation_zh": "定冠词 le + soir/matin/lundi 表示习惯性动作“每逢晚上”，前面不加 à 或 en。" }
+            ],
+            "cloze": null
+          },
+          {
+            "index": 18,
+            "section": "Fille au pair",
+            "speaker": "Xiaomei",
+            "fr": "- Vous faites aussi de la peinture ?",
+            "zh": "——您平时也画画吗？",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s18_v1", "surface": "peinture", "lemma": "peinture", "pos": "n.f.", "gender": "f", "meaning_zh": "绘画，画画；油漆", "is_unknown": true, "is_phrase": false, "note_zh": "faire de la peinture 画画/从事绘画" }
+            ],
+            "grammar_points": [
+              { "title": "faire de + 部分冠词 + 活动/艺术", "span": "faites aussi de la peinture", "explanation_zh": "表示从事某项艺术或运动项目时用 faire du / de la / de l'。" }
+            ],
+            "cloze": null
+          },
+          {
+            "index": 19,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "- Non, c'est l'atelier de ma femme qui est une grande passionnée de peinture.",
+            "zh": "——不是的，这是我太太的画室，她是个绘画狂热爱好者。",
+            "is_key_sentence": true,
+            "key_reason_zh": "含 qui 引导的定语从句（作主语） + une passionnée de + 无冠词名词表性质",
+            "vocab": [
+              { "id": "s19_v1", "surface": "atelier", "lemma": "atelier", "pos": "n.m.", "gender": "m", "meaning_zh": "画室，工作室，工坊", "is_unknown": true, "is_phrase": false, "note_zh": "元音开头阳性名词：un atelier" },
+              { "id": "s19_v2", "surface": "passionnée", "lemma": "passionné", "pos": "n./adj.", "gender": "f", "meaning_zh": "热衷者，狂热爱好者", "is_unknown": true, "is_phrase": false, "note_zh": "être passionné(e) de / un(e) passionné(e) de 对……入迷的人" }
+            ],
+            "grammar_points": [
+              { "title": "关系代词 qui 作主语引导定语从句", "span": "ma femme qui est une grande passionnée", "explanation_zh": "qui 代替先行词 ma femme 在从句中作主语，因此从句动词直接用 est。" }
+            ],
+            "cloze": {
+              "prompt_fr": "Non, c'est l'___ de ma femme qui est une grande passionnée de peinture.",
+              "answer": "atelier",
+              "accepted": ["atelier", "un atelier"],
+              "hint_zh": "画家/手艺人使用的“画室，工作室”（n.m.）",
+              "focus": "vocab"
+            }
+          },
+          {
+            "index": 20,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "Elle peint beaucoup pendant le temps libre. Elle est douée.",
+            "zh": "她空闲时间经常画画。她很有天赋。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s20_v1", "surface": "peint", "lemma": "peindre", "pos": "v.", "gender": "none", "meaning_zh": "画，绘", "is_unknown": true, "is_phrase": false, "note_zh": "注意第三组不规则变位：elle peint（前有 d 脱落）" },
+              { "id": "s20_v2", "surface": "douée", "lemma": "doué", "pos": "adj.", "gender": "f", "meaning_zh": "有天赋的，有才华的", "is_unknown": true, "is_phrase": false, "note_zh": "形容女性主语 elle 加 -e（douée）" }
+            ],
+            "grammar_points": [
+              { "title": "时间介词 pendant", "span": "pendant le temps libre", "explanation_zh": "pendant 表示“在……期间”，指某个完整时间段（如空闲时间）。" }
+            ],
+            "cloze": {
+              "prompt_fr": "Elle peint beaucoup pendant le temps libre. Elle est ___.",
+              "answer": "douée",
+              "accepted": ["douée"],
+              "hint_zh": "“有天赋的”（注意配合主语 elle 变为阴性）",
+              "focus": "vocab"
+            }
+          },
+          {
+            "index": 21,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "La semaine prochaine, nous allons organiser une exposition pour elle.",
+            "zh": "下周，我们打算为她办一场画展。",
+            "is_key_sentence": true,
+            "key_reason_zh": "时间短语 la semaine prochaine + 最近将来时 nous allons organiser + 介词后重读代词 pour elle",
+            "vocab": [
+              { "id": "s21_v1", "surface": "organiser", "lemma": "organiser", "pos": "v.t.", "gender": "none", "meaning_zh": "组织，筹办", "is_unknown": true, "is_phrase": false, "note_zh": "" },
+              { "id": "s21_v2", "surface": "exposition", "lemma": "exposition", "pos": "n.f.", "gender": "f", "meaning_zh": "展览，画展", "is_unknown": true, "is_phrase": false, "note_zh": "une exposition" }
+            ],
+            "grammar_points": [
+              { "title": "将来时间状语无需介词", "span": "La semaine prochaine", "explanation_zh": "prochain(e) 放名词后修饰 week/month/year 表“下周/下月/明年”，且不加介词。" }
+            ],
+            "cloze": {
+              "prompt_fr": "La semaine prochaine, nous allons organiser une ___ pour elle.",
+              "answer": "exposition",
+              "accepted": ["exposition"],
+              "hint_zh": "“展览，画展”（n.f.，以元音 e 开头）",
+              "focus": "vocab"
+            }
+          },
+          {
+            "index": 22,
+            "section": "Fille au pair",
+            "speaker": "Xiaomei",
+            "fr": "- C'est votre chambre ?",
+            "zh": "——这是您的房间吗？",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [],
+            "grammar_points": [],
+            "cloze": null
+          },
+          {
+            "index": 23,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "- Non, cette pièce est pour vous. Notre chambre est de l'autre côté du salon.",
+            "zh": "——不，这间是给您的。我们的卧室在客厅的另一边。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s23_v1", "surface": "de l'autre côté de", "lemma": "de l'autre côté de", "pos": "loc.prép.", "gender": "none", "meaning_zh": "在……的另一边", "is_unknown": true, "is_phrase": true, "note_zh": "de + le 缩合为 du（du salon）" }
+            ],
+            "grammar_points": [
+              { "title": "固定方位短语 de l'autre côté de", "span": "de l'autre côté du salon", "explanation_zh": "表达“在……的对面/另一侧”，注意前置介词是 de（不是 à），且末尾 de 与 le 缩合为 du。" }
+            ],
+            "cloze": {
+              "prompt_fr": "Notre chambre est ___ l'autre côté du salon.",
+              "answer": "de",
+              "accepted": ["de"],
+              "hint_zh": "固定表达“在另一边”前面的介词（不是 à）",
+              "focus": "prep"
+            }
+          },
+          {
+            "index": 24,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "La salle de bains et les toilettes, que vous allez partager avec les enfants, sont au bout du couloir.",
+            "zh": "浴室和卫生间您要和孩子们共用，就在走廊尽头。",
+            "is_key_sentence": true,
+            "key_reason_zh": "核心长难句：关系代词 que（作宾语）+ partager avec + 方位短语 au bout du couloir",
+            "vocab": [
+              { "id": "s24_v1", "surface": "partager", "lemma": "partager", "pos": "v.t.", "gender": "none", "meaning_zh": "共用，分享", "is_unknown": true, "is_phrase": false, "note_zh": "partager qch avec qn 和某人共用/分享某物" },
+              { "id": "s24_v2", "surface": "au bout de", "lemma": "au bout de", "pos": "loc.prép.", "gender": "none", "meaning_zh": "在……的尽头", "is_unknown": true, "is_phrase": true, "note_zh": "au bout du couloir 走廊尽头" },
+              { "id": "s24_v3", "surface": "couloir", "lemma": "couloir", "pos": "n.m.", "gender": "m", "meaning_zh": "走廊，过道", "is_unknown": true, "is_phrase": false, "note_zh": "un couloir" }
+            ],
+            "grammar_points": [
+              { "title": "关系代词 que 作直接宾语", "span": "que vous allez partager avec les enfants", "explanation_zh": "与前面第 19 句的 qui（作主语）对比：此处 partir/partager 的主语是 vous，被修饰的名词在从句中作宾语（partager la salle de bains...），因此必须用关系代词 que。" }
+            ],
+            "cloze": {
+              "prompt_fr": "La salle de bains et les toilettes, ___ vous allez partager avec les enfants, sont au bout du couloir.",
+              "answer": "que",
+              "accepted": ["que"],
+              "hint_zh": "代替前面名词在定语从句中作“直接宾语”的关系代词",
+              "focus": "grammar"
+            }
+          },
+          {
+            "index": 25,
+            "section": "Fille au pair",
+            "speaker": "Martin",
+            "fr": "Vous voulez poser vos affaires ? Je vous laisse.",
+            "zh": "您要先把东西放一下吗？那我先不打扰您了。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s25_v1", "surface": "poser", "lemma": "poser", "pos": "v.t.", "gender": "none", "meaning_zh": "放下，放置", "is_unknown": true, "is_phrase": false, "note_zh": "poser ses affaires 放下随身物品/行李" },
+              { "id": "s25_v2", "surface": "affaires", "lemma": "affaires", "pos": "n.f.pl.", "gender": "f", "meaning_zh": "东西，随身物品，事务（常用复数）", "is_unknown": false, "is_phrase": false, "note_zh": "" }
+            ],
+            "grammar_points": [
+              { "title": "交际套语 Je vous laisse.", "span": "Je vous laisse.", "explanation_zh": "告别或留别人独处时常用“Je vous laisse.”，意为“我先不打扰您了/先走了”。" }
+            ],
+            "cloze": null
+          },
+          {
+            "index": 26,
+            "section": "Fille au pair",
+            "speaker": "Xiaomei",
+            "fr": "- Merci. À tout à l'heure.",
+            "zh": "——谢谢。待会儿见。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s26_v1", "surface": "À tout à l'heure", "lemma": "à tout à l'heure", "pos": "loc.", "gender": "none", "meaning_zh": "一会儿见，回头见", "is_unknown": true, "is_phrase": true, "note_zh": "当天过一会儿再见专用" }
+            ],
+            "grammar_points": [],
+            "cloze": null
+          },
+          {
+            "index": 27,
+            "section": "Journal de Xiaomei",
+            "speaker": "Xiaomei",
+            "fr": "J'ai une chambre agréable que j'aime beaucoup.",
+            "zh": "我有一间我很喜欢的舒适房间。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s27_v1", "surface": "agréable", "lemma": "agréable", "pos": "adj.", "gender": "none", "meaning_zh": "惬意的，舒适的，令人愉快的", "is_unknown": true, "is_phrase": false, "note_zh": "阴阳性同形" }
+            ],
+            "grammar_points": [
+              { "title": "que 引导定语从句（省音前原形仍用 que）", "span": "une chambre agréable que j'aime beaucoup", "explanation_zh": "que 代替先行词 une chambre agréable 作 aime 的宾语（aime la chambre），注意 que 后面是 j'，所以 que 本身不省音。" }
+            ],
+            "cloze": {
+              "prompt_fr": "J'ai une chambre agréable ___ j'aime beaucoup.",
+              "answer": "que",
+              "accepted": ["que"],
+              "hint_zh": "连接先行词 chambre 与从句 j'aime 的关系代词（作宾语）",
+              "focus": "grammar"
+            }
+          },
+          {
+            "index": 28,
+            "section": "Journal de Xiaomei",
+            "speaker": "Xiaomei",
+            "fr": "Elle fait 12 mètres carrés environ.",
+            "zh": "它面积大约 12 平方米。",
+            "is_key_sentence": true,
+            "key_reason_zh": "高频句型 faire + 面积/尺寸；un mètre carré 平方米",
+            "vocab": [
+              { "id": "s28_v1", "surface": "mètres carrés", "lemma": "mètre carré", "pos": "n.m.", "gender": "m", "meaning_zh": "平方米", "is_unknown": true, "is_phrase": true, "note_zh": "复数两词均加 -s：mètres carrés" }
+            ],
+            "grammar_points": [
+              { "title": "faire 表示房间面积/尺寸", "span": "Elle fait 12 mètres carrés environ.", "explanation_zh": "说明房间面积或物体长宽高时用动词 faire（不使用 être）：La pièce fait 20 mètres carrés." }
+            ],
+            "cloze": {
+              "prompt_fr": "Elle ___ 12 mètres carrés environ.",
+              "answer": "fait",
+              "accepted": ["fait"],
+              "hint_zh": "表示房间“面积有……”的固定动词（第三人称单数变位）",
+              "focus": "grammar"
+            }
+          },
+          {
+            "index": 29,
+            "section": "Journal de Xiaomei",
+            "speaker": "Xiaomei",
+            "fr": "C'est très ensoleillé parce qu'elle est orientée vers le sud.",
+            "zh": "房间阳光非常充足，因为它是朝南的。",
+            "is_key_sentence": true,
+            "key_reason_zh": "采光与朝向核心表达：ensoleillé + parce que + être orienté(e) vers le sud",
+            "vocab": [
+              { "id": "s29_v1", "surface": "ensoleillé", "lemma": "ensoleillé", "pos": "adj.", "gender": "m", "meaning_zh": "阳光充足的，明媚的", "is_unknown": true, "is_phrase": false, "note_zh": "主语是 c' 时用阳性单数 ensoleillé" },
+              { "id": "s29_v2", "surface": "orientée vers le sud", "lemma": "être orienté vers le sud", "pos": "loc.", "gender": "f", "meaning_zh": "朝南，面向南方", "is_unknown": true, "is_phrase": true, "note_zh": "主语 elle 指 chambre，故 orientée 加阴性 -e" }
+            ],
+            "grammar_points": [
+              { "title": "性数配合对比（c'est vs elle est）", "span": "C'est très ensoleillé ... elle est orientée", "explanation_zh": "c'est 后的形容词永远保持中性（阳性单数 ensoleillé）；elle 指代 la chambre，故 orientée 配合阴性单数。" }
+            ],
+            "cloze": {
+              "prompt_fr": "C'est très ensoleillé parce qu'elle est orientée ___ le sud.",
+              "answer": "vers",
+              "accepted": ["vers"],
+              "hint_zh": "“朝向南方”表示朝向的介词",
+              "focus": "prep"
+            }
+          },
+          {
+            "index": 30,
+            "section": "Journal de Xiaomei",
+            "speaker": "Xiaomei",
+            "fr": "C'est bien meublé.",
+            "zh": "家具配置得很齐全。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s30_v1", "surface": "meublé", "lemma": "meublé", "pos": "adj.", "gender": "m", "meaning_zh": "配有家具的", "is_unknown": true, "is_phrase": false, "note_zh": "同词根 un meuble 家具" }
+            ],
+            "grammar_points": [],
+            "cloze": null
+          },
+          {
+            "index": 31,
+            "section": "Journal de Xiaomei",
+            "speaker": "Xiaomei",
+            "fr": "J'ai un lit, un bureau, une chaise, des étagères pour mes livres et un placard pour mes affaires.",
+            "zh": "我有一张床、一张书桌、一把椅子、放书的书架，还有一个放杂物衣服的壁橱。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s31_v1", "surface": "placard", "lemma": "placard", "pos": "n.m.", "gender": "m", "meaning_zh": "壁橱，嵌入式储物柜", "is_unknown": true, "is_phrase": false, "note_zh": "un placard" }
+            ],
+            "grammar_points": [
+              { "title": "用途介词 pour", "span": "pour mes livres / pour mes affaires", "explanation_zh": "表示物品用途或目标，“用来放书的书架 / 放东西的壁橱”。" }
+            ],
+            "cloze": null
+          },
+          {
+            "index": 32,
+            "section": "Journal de Xiaomei",
+            "speaker": "Xiaomei",
+            "fr": "Quel bonheur de pouvoir lire dans mon fauteuil sous le soleil.",
+            "zh": "能在阳光下坐在扶手椅里看书，真是太幸福了。",
+            "is_key_sentence": true,
+            "key_reason_zh": "感叹句高级模板：Quel bonheur de + inf. + dans mon fauteuil + sous le soleil",
+            "vocab": [
+              { "id": "s32_v1", "surface": "quel bonheur de", "lemma": "quel bonheur de", "pos": "loc.", "gender": "none", "meaning_zh": "能……真是太幸福了", "is_unknown": true, "is_phrase": true, "note_zh": "感叹名词 bonheur（阳性单数用 quel）+ de + 动词原形" }
+            ],
+            "grammar_points": [
+              { "title": "感叹词 quel 的性数与感叹句结构", "span": "Quel bonheur de pouvoir lire", "explanation_zh": "bonheur 为阳性单数名词，故感叹词用 Quel；后接 de + 不定式说明幸福的事情，常比喻用“在阳光下”作 sous le soleil。" }
+            ],
+            "cloze": {
+              "prompt_fr": "___ bonheur de pouvoir lire dans mon fauteuil sous le soleil.",
+              "answer": "Quel",
+              "accepted": ["Quel", "quel"],
+              "hint_zh": "修饰阳性单数名词 bonheur 的感叹形容词（“多么幸福”）",
+              "focus": "grammar"
+            }
+          },
+          {
+            "index": 33,
+            "section": "Journal de Xiaomei",
+            "speaker": "Xiaomei",
+            "fr": "Ma chambre donne sur une école.",
+            "zh": "我的房间正对着一所学校。",
+            "is_key_sentence": true,
+            "key_reason_zh": "房间/窗户朝向必备固定短语：donner sur + 场所（面向……，俯瞰……）",
+            "vocab": [
+              { "id": "s33_v1", "surface": "donne sur", "lemma": "donner sur", "pos": "loc.v.", "gender": "none", "meaning_zh": "（窗户、房间）面向，正对着", "is_unknown": true, "is_phrase": true, "note_zh": "固定搭配 donner sur la rue / un jardin / une école" }
+            ],
+            "grammar_points": [
+              { "title": "固定动词搭配 donner sur", "span": "donne sur une école", "explanation_zh": "切忌直译，房间或窗户朝向某个外部景物（街道、公园、学校）在法语中固定说 donner sur + 名词。" }
+            ],
+            "cloze": {
+              "prompt_fr": "Ma chambre ___ sur une école.",
+              "answer": "donne",
+              "accepted": ["donne"],
+              "hint_zh": "“房间面向/正对着……”固定短语 ___ sur 中的动词",
+              "focus": "phrase"
+            }
+          },
+          {
+            "index": 34,
+            "section": "Journal de Xiaomei",
+            "speaker": "Xiaomei",
+            "fr": "De ma fenêtre, je vois la cour de l'école et j'entends les cris et les rires des enfants.",
+            "zh": "从我的窗户望出去，我能看见学校的操场，也能听到孩子们的叫声和笑声。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s34_v1", "surface": "cris", "lemma": "cri", "pos": "n.m.", "gender": "m", "meaning_zh": "叫喊声，欢呼声", "is_unknown": true, "is_phrase": false, "note_zh": "un cri" },
+              { "id": "s34_v2", "surface": "rires", "lemma": "rire", "pos": "n.m.", "gender": "m", "meaning_zh": "笑声", "is_unknown": true, "is_phrase": false, "note_zh": "un rire（由动词 rire 转化而来）" }
+            ],
+            "grammar_points": [
+              { "title": "起点介词 De 表示视听出发点", "span": "De ma fenêtre, je vois", "explanation_zh": "此处 de 不表“在”而表视线起点“从我的窗户（望出去）”。" }
+            ],
+            "cloze": {
+              "prompt_fr": "De ma fenêtre, je vois la ___ de l'école et j'entends les cris et les rires des enfants.",
+              "answer": "cour",
+              "accepted": ["cour"],
+              "hint_zh": "学校的“操场/院子”（注意拼写，与 court 短不同，没有词尾 t）",
+              "focus": "vocab"
+            }
+          },
+          {
+            "index": 35,
+            "section": "Journal de Xiaomei",
+            "speaker": "Xiaomei",
+            "fr": "Le calme revient quand l'école finit à 4 heures.",
+            "zh": "下午四点放学后，周围又恢复了安静。",
+            "is_key_sentence": false,
+            "key_reason_zh": "",
+            "vocab": [
+              { "id": "s35_v1", "surface": "revient", "lemma": "revenir", "pos": "v.i.", "gender": "none", "meaning_zh": "回来，恢复", "is_unknown": true, "is_phrase": false, "note_zh": "与 venir 同型变位：il revient" }
+            ],
+            "grammar_points": [
+              { "title": "名词化的 le calme", "span": "Le calme revient", "explanation_zh": "calme 既可作形容词（第 11 句 un garçon calme），前加定冠词 le calme 即转为抽象名词“宁静/安静”。" }
+            ],
+            "cloze": null
+          }
+        ],
+        "vocab_list": [
+          { "id": "av_1", "surface": "au pair", "lemma": "au pair", "answer_display": "une fille au pair", "pos": "loc.", "gender": "f", "meaning_zh": "互惠生", "zh_synonyms": ["互惠生", "住家互惠生", "家庭互惠生"], "accepted_fr": ["une fille au pair", "au pair", "fille au pair"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "以食宿照顾孩子换取语言体验的青年", "sentence_indices": [1] },
+          { "id": "av_2", "surface": "Bienvenue", "lemma": "bienvenue", "answer_display": "bienvenue", "pos": "n.f./interj.", "gender": "f", "meaning_zh": "欢迎", "zh_synonyms": ["欢迎", "欢迎光临"], "accepted_fr": ["bienvenue"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "欢迎到来常说 Bienvenue !", "sentence_indices": [3] },
+          { "id": "av_3", "surface": "l'aîné", "lemma": "aîné", "answer_display": "un aîné", "pos": "n.m.", "gender": "m", "meaning_zh": "老大，长子", "zh_synonyms": ["老大", "长子", "大哥", "年长的孩子"], "accepted_fr": ["un aîné", "l'aîné", "aîné"], "is_unknown": true, "grading_rule": "noun_article", "note_zh": "注意长音符 î 和闭音符 é", "sentence_indices": [9] },
+          { "id": "av_4", "surface": "mignon", "lemma": "mignon", "answer_display": "mignon", "pos": "adj.", "gender": "m", "meaning_zh": "可爱的", "zh_synonyms": ["可爱的", "可爱", "乖巧"], "accepted_fr": ["mignon", "mignonne"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "阴性双写 n：mignonne", "sentence_indices": [10] },
+          { "id": "av_5", "surface": "calme", "lemma": "calme", "answer_display": "calme", "pos": "adj./n.m.", "gender": "none", "meaning_zh": "文静的，安静的", "zh_synonyms": ["文静", "文静的", "安静", "安静的", "冷静"], "accepted_fr": ["calme", "le calme"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "也可作阳性名词 le calme（宁静）", "sentence_indices": [11, 35] },
+          { "id": "av_6", "surface": "celle", "lemma": "celle de", "answer_display": "celle de", "pos": "pron.", "gender": "f", "meaning_zh": "那一个（阴性）", "zh_synonyms": ["那一个", "那个", "那间"], "accepted_fr": ["celle", "celle de"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "替代前文阴性单数名词（如 la chambre）", "sentence_indices": [12] },
+          { "id": "av_7", "surface": "chouette", "lemma": "chouette", "answer_display": "chouette", "pos": "adj.", "gender": "none", "meaning_zh": "真棒的，极好的", "zh_synonyms": ["真棒", "真棒的", "极好", "太好了", "很棒"], "accepted_fr": ["chouette"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "口语常用称赞形容词，阴阳性同形", "sentence_indices": [13] },
+          { "id": "av_8", "surface": "propre", "lemma": "propre", "answer_display": "sa propre chambre", "pos": "adj.", "gender": "none", "meaning_zh": "自己的（放名词前）", "zh_synonyms": ["自己的", "自己", "干净的"], "accepted_fr": ["propre", "sa propre chambre"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "放名词前表示“自己的”，放名词后表示“干净的”", "sentence_indices": [13] },
+          { "id": "av_9", "surface": "un grand sportif", "lemma": "sportif", "answer_display": "un sportif", "pos": "n.m.", "gender": "m", "meaning_zh": "热爱运动的人", "zh_synonyms": ["热爱运动的人", "运动达人", "运动员", "爱运动的人"], "accepted_fr": ["un sportif", "le sportif"], "is_unknown": true, "grading_rule": "noun_article", "note_zh": "阴性 une sportive", "sentence_indices": [13] },
+          { "id": "av_10", "surface": "une passion", "lemma": "passion", "answer_display": "une passion", "pos": "n.f.", "gender": "f", "meaning_zh": "热衷，酷爱", "zh_synonyms": ["热衷", "酷爱", "激情", "爱好"], "accepted_fr": ["une passion", "la passion"], "is_unknown": true, "grading_rule": "noun_article", "note_zh": "", "sentence_indices": [14] },
+          { "id": "av_11", "surface": "passer des heures à", "lemma": "passer des heures à", "answer_display": "passer des heures à", "pos": "loc.v.", "gender": "none", "meaning_zh": "花好几个小时做某事", "zh_synonyms": ["花好几个小时做某事", "花数小时做某事", "花时间做"], "accepted_fr": ["passer des heures à"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "后接动词原形，介词固定用 à", "sentence_indices": [15] },
+          { "id": "av_12", "surface": "fou de", "lemma": "fou de", "answer_display": "fou de", "pos": "loc.adj.", "gender": "m", "meaning_zh": "对……痴迷", "zh_synonyms": ["痴迷", "对某事痴迷", "疯狂喜欢", "着迷"], "accepted_fr": ["fou de", "être fou de"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "阴性为 folle de", "sentence_indices": [16] },
+          { "id": "av_13", "surface": "de la peinture", "lemma": "peinture", "answer_display": "une peinture", "pos": "n.f.", "gender": "f", "meaning_zh": "绘画，油画", "zh_synonyms": ["绘画", "画画", "油画", "颜料"], "accepted_fr": ["une peinture", "la peinture", "de la peinture"], "is_unknown": true, "grading_rule": "noun_article", "note_zh": "faire de la peinture 画画", "sentence_indices": [18, 19] },
+          { "id": "av_14", "surface": "l'atelier", "lemma": "atelier", "answer_display": "un atelier", "pos": "n.m.", "gender": "m", "meaning_zh": "画室，工作室", "zh_synonyms": ["画室", "工作室", "工坊"], "accepted_fr": ["un atelier"], "is_unknown": true, "grading_rule": "noun_article", "note_zh": "元音开头阳性名词，不省音定冠词", "sentence_indices": [19] },
+          { "id": "av_15", "surface": "une passionnée de", "lemma": "passionné", "answer_display": "une passionnée de", "pos": "loc.n.", "gender": "f", "meaning_zh": "热衷者，狂热爱好者", "zh_synonyms": ["狂热爱好者", "热衷者", "爱好者"], "accepted_fr": ["une passionnée de", "un passionné de", "passionnée de"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "", "sentence_indices": [19] },
+          { "id": "av_16", "surface": "peint", "lemma": "peindre", "answer_display": "peindre", "pos": "v.", "gender": "none", "meaning_zh": "画，绘制", "zh_synonyms": ["画", "画画", "绘制", "绘画"], "accepted_fr": ["peindre"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "现在时 elle peint", "sentence_indices": [20] },
+          { "id": "av_17", "surface": "douée", "lemma": "doué", "answer_display": "doué", "pos": "adj.", "gender": "m", "meaning_zh": "有天赋的", "zh_synonyms": ["有天赋", "有天赋的", "有才华", "聪明"], "accepted_fr": ["doué", "douée"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "阴性加 -e：douée", "sentence_indices": [20] },
+          { "id": "av_18", "surface": "une exposition", "lemma": "exposition", "answer_display": "une exposition", "pos": "n.f.", "gender": "f", "meaning_zh": "展览，画展", "zh_synonyms": ["展览", "画展", "展览会"], "accepted_fr": ["une exposition"], "is_unknown": true, "grading_rule": "noun_article", "note_zh": "元音开头阴性名词", "sentence_indices": [21] },
+          { "id": "av_19", "surface": "de l'autre côté de", "lemma": "de l'autre côté de", "answer_display": "de l'autre côté de", "pos": "loc.prép.", "gender": "none", "meaning_zh": "在……另一边", "zh_synonyms": ["在另一边", "在另一侧", "另一边", "在的另一边"], "accepted_fr": ["de l'autre côté de", "de l'autre côté"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "介词用 de（不用 à）", "sentence_indices": [23] },
+          { "id": "av_20", "surface": "partager", "lemma": "partager", "answer_display": "partager", "pos": "v.t.", "gender": "none", "meaning_zh": "共用，分享", "zh_synonyms": ["共用", "分享", "合用", "分担"], "accepted_fr": ["partager"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "partager qch avec qn", "sentence_indices": [24] },
+          { "id": "av_21", "surface": "au bout du couloir", "lemma": "couloir", "answer_display": "un couloir", "pos": "n.m.", "gender": "m", "meaning_zh": "走廊（在尽头）", "zh_synonyms": ["走廊", "过道", "走廊尽头"], "accepted_fr": ["un couloir", "le couloir"], "is_unknown": true, "grading_rule": "noun_article", "note_zh": "au bout du couloir 在走廊尽头", "sentence_indices": [24] },
+          { "id": "av_22", "surface": "poser", "lemma": "poser", "answer_display": "poser", "pos": "v.t.", "gender": "none", "meaning_zh": "放下，放置", "zh_synonyms": ["放下", "放置", "摆放"], "accepted_fr": ["poser"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "poser ses affaires 放下行李/物品", "sentence_indices": [25] },
+          { "id": "av_23", "surface": "À tout à l'heure", "lemma": "à tout à l'heure", "answer_display": "à tout à l'heure", "pos": "loc.", "gender": "none", "meaning_zh": "待会儿见", "zh_synonyms": ["待会儿见", "一会儿见", "回头见"], "accepted_fr": ["à tout à l'heure"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "当天短别常用", "sentence_indices": [26] },
+          { "id": "av_24", "surface": "agréable", "lemma": "agréable", "answer_display": "agréable", "pos": "adj.", "gender": "none", "meaning_zh": "舒适惬意的", "zh_synonyms": ["舒适", "舒适惬意", "惬意", "令人愉快的"], "accepted_fr": ["agréable"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "阴阳性同形", "sentence_indices": [27] },
+          { "id": "av_25", "surface": "mètres carrés", "lemma": "mètre carré", "answer_display": "un mètre carré", "pos": "n.m.", "gender": "m", "meaning_zh": "平方米", "zh_synonyms": ["平方米", "平米"], "accepted_fr": ["un mètre carré", "le mètre carré"], "is_unknown": true, "grading_rule": "noun_article", "note_zh": "面积句型 Elle fait 12 mètres carrés", "sentence_indices": [28] },
+          { "id": "av_26", "surface": "ensoleillé", "lemma": "ensoleillé", "answer_display": "ensoleillé", "pos": "adj.", "gender": "m", "meaning_zh": "阳光充足的", "zh_synonyms": ["阳光充足", "阳光充足的", "阳光明媚", "向阳"], "accepted_fr": ["ensoleillé", "ensoleillée"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "c'est 后用阳性单数 ensoleillé", "sentence_indices": [29] },
+          { "id": "av_27", "surface": "orientée vers le sud", "lemma": "orienté vers le sud", "answer_display": "orienté vers le sud", "pos": "loc.", "gender": "none", "meaning_zh": "朝南，面向南方", "zh_synonyms": ["朝南", "面向南方", "坐北朝南"], "accepted_fr": ["orienté vers le sud", "orientée vers le sud"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "", "sentence_indices": [29] },
+          { "id": "av_28", "surface": "un placard", "lemma": "placard", "answer_display": "un placard", "pos": "n.m.", "gender": "m", "meaning_zh": "壁橱，储物柜", "zh_synonyms": ["壁橱", "储物柜", "衣橱"], "accepted_fr": ["un placard", "le placard"], "is_unknown": true, "grading_rule": "noun_article", "note_zh": "", "sentence_indices": [31] },
+          { "id": "av_29", "surface": "Quel bonheur de", "lemma": "quel bonheur de", "answer_display": "quel bonheur de", "pos": "loc.", "gender": "none", "meaning_zh": "能……真是太幸福了", "zh_synonyms": ["真是太幸福了", "多幸福", "好幸福", "太幸福"], "accepted_fr": ["quel bonheur de"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "bonheur 为阳性名词故用 quel", "sentence_indices": [32] },
+          { "id": "av_30", "surface": "donne sur", "lemma": "donner sur", "answer_display": "donner sur", "pos": "loc.v.", "gender": "none", "meaning_zh": "面向，正对着", "zh_synonyms": ["面向", "正对着", "对着", "朝向"], "accepted_fr": ["donner sur"], "is_unknown": true, "grading_rule": "relaxed_phrase", "note_zh": "窗户/房间面向外部景物", "sentence_indices": [33] },
+          { "id": "av_31", "surface": "les cris et les rires", "lemma": "cri", "answer_display": "un cri", "pos": "n.m.", "gender": "m", "meaning_zh": "叫喊声（cri）", "zh_synonyms": ["叫喊声", "喊声", "叫声", "欢呼声"], "accepted_fr": ["un cri", "le cri"], "is_unknown": true, "grading_rule": "noun_article", "note_zh": "同句还有 un rire（笑声）", "sentence_indices": [34] }
+        ]
+      }
+    }
+  ]
+}

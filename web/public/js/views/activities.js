@@ -6,6 +6,7 @@ import { renderAudioBar, stopActiveAudio, clearPrimaryAudio } from '../audio.js'
 import { renderDiffView, createTypeToConfirm } from '../diff.js';
 import { DrillView } from './drill.js';
 import { DicteeView } from './dictee.js';
+import { ArticlesView } from './articles.js';
 
 const FRENCH_ATTRS = {
   lang: 'fr', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', autocomplete: 'off',
@@ -47,6 +48,12 @@ const ACTIVITY_META = {
     title: '文章听写（Dictée）',
     badge: '听写',
     shortDesc: '全词表生文（≤5% 超纲）→ 三段式单文件朗读 → 手写拍照 Gemini 4 批改打分。',
+  },
+  articles: {
+    id: 'articles',
+    title: '文章分析（精读）',
+    badge: '精读',
+    shortDesc: '粘贴文本或截图 OCR 导入课文 → 逐句剖析生词/难点/生句 → 三关递进闯关通关。',
   },
 };
 
@@ -92,7 +99,7 @@ export class ActivitiesView {
     this.keyHandler = (event) => this.onKeydown(event);
     document.addEventListener('keydown', this.keyHandler);
     const active = this.activeId();
-    if (active === 'drill' || active === 'dictee') {
+    if (active === 'drill' || active === 'dictee' || active === 'articles') {
       await this.openActivity(active);
       return;
     }
@@ -127,10 +134,11 @@ export class ActivitiesView {
 
   async loadDirectory() {
     try {
-      const [actRes, drillRes, dicteeRes] = await Promise.all([
+      const [actRes, drillRes, dicteeRes, articlesRes] = await Promise.all([
         get('/api/activities').catch(() => null),
         get('/api/drill/catalog?lesson_id=98').catch(() => null),
         get('/api/dictee/sessions?limit=5').catch(() => null),
+        get('/api/articles').catch(() => null),
       ]);
       if (Array.isArray(actRes?.data?.activities)) {
         this.cache.directory = actRes.data.activities;
@@ -140,6 +148,9 @@ export class ActivitiesView {
       }
       if (dicteeRes?.data) {
         this.cache.extras.dictee = dicteeRes.data;
+      }
+      if (articlesRes?.data) {
+        this.cache.extras.articles = articlesRes.data;
       }
       if (!this.activeId() && this.container?.isConnected) this.renderDirectory();
     } catch {
@@ -243,6 +254,31 @@ export class ActivitiesView {
       ),
     ));
 
+    const articlesExtra = this.cache.extras?.articles;
+    const articleCount = Array.isArray(articlesExtra?.articles) ? articlesExtra.articles.length : 1;
+    const articlesMetaText = `已收录 ${articleCount} 篇（含第 11 课示范精读） · 三关闯关`;
+    cards.push(el('article', { class: 'card activity-dir-card', 'data-activity-id': 'articles' },
+      el('div', { class: 'row-between' },
+        el('div', { class: 'row', style: 'gap:8px;align-items:center' },
+          el('span', { class: 'badge badge-l1' }, ACTIVITY_META.articles.badge),
+          el('h2', { style: 'font-size:20px;margin:0' }, ACTIVITY_META.articles.title),
+        ),
+        el('span', { class: 'badge badge-ok' }, '三关精读'),
+      ),
+      el('p', { class: 'muted small', style: 'margin-top:10px;line-height:1.6' }, ACTIVITY_META.articles.shortDesc),
+      el('div', { class: 'activity-dir-meta tiny muted', style: 'margin-top:14px' }, articlesMetaText),
+      el('div', { class: 'actions', style: 'margin-top:16px' },
+        el('span', { class: 'spacer' }),
+        el('button', {
+          class: 'btn btn-primary',
+          type: 'button',
+          onclick: () => this.openActivity('articles'),
+        },
+        el('span', { html: icon('play', 16), 'aria-hidden': 'true' }),
+        '进入精读'),
+      ),
+    ));
+
     this.container.replaceChildren(el('div', { class: 'page' },
       pageHead({
         eyebrow: '活动',
@@ -263,6 +299,11 @@ export class ActivitiesView {
     }
     if (id === 'dictee') {
       this.activeSubView = new DicteeView(this.ctx, { onBack: () => this.backToDirectory() });
+      await this.activeSubView.mount(this.container);
+      return;
+    }
+    if (id === 'articles') {
+      this.activeSubView = new ArticlesView(this.ctx, { onBack: () => this.backToDirectory() });
       await this.activeSubView.mount(this.container);
       return;
     }

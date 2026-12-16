@@ -1,0 +1,276 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  openDatabase, initializeContent, upsertSupplementaryNouns,
+  upsertLesson97Vocabulary, lockLesson98ForDrill, exportAll, importAll,
+} from '../server/db.mjs';
+import { createContent, hydrateContentFromDb } from '../server/content.mjs';
+import { createLLM } from '../server/llm.mjs';
+import { createArticleService, splitArticleText } from '../server/articles.mjs';
+import { createDrillService } from '../server/drill.mjs';
+import { chineseToPinyinVariants, findUnmappedCjkChars } from '../server/pinyin.mjs';
+
+const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DATA_DIR = path.join(WEB_ROOT, 'data');
+
+const logger = {
+  debug() {}, info() {}, warn() {}, error() {},
+  isDebug() { return false; }, isVerbose() { return false; },
+};
+
+async function withTempEnv({ llmMock = '1' } = {}, fn) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fr-articles-'));
+  const dbPath = path.join(tmpDir, 'test.db');
+  const content = createContent(DATA_DIR);
+  const db = openDatabase(dbPath);
+  initializeContent(db, content);
+  upsertSupplementaryNouns(db, content.supplementaryNounsSeed);
+  upsertLesson97Vocabulary(db, content.lesson97Seed);
+  lockLesson98ForDrill(db);
+  hydrateContentFromDb(content, db);
+
+  const llm = createLLM({
+    db,
+    logger,
+    env: {
+      ...process.env,
+      LLM_MOCK: llmMock,
+      GEMINI_API_KEY: '',
+      DEEPSEEK_API_KEY: '',
+      LLM_API_KEY: '',
+      OPENAI_API_KEY: '',
+    },
+  });
+  const articles = createArticleService({ db, content, llm, logger, rng: () => 0.3 });
+  const drill = createDrillService({ db, content, logger, rng: () => 0.3 });
+
+  try {
+    return await fn({ tmpDir, db, content, llm, articles, drill });
+  } finally {
+    db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+test('预置第 11 课《Fille au pair / Journal de Xiaomei》自动入库且 35 句完整（含 de peinture.）', async () => {
+  await withTempEnv({}, ({ articles }) => {
+    const listed = articles.listArticles();
+    assert.equal(listed.articles.length, 1);
+    assert.equal(listed.articles[0].id, 'seed-lesson-11');
+    assert.equal(listed.articles[0].lesson_no, 11);
+    assert.equal(listed.articles[0].sentence_count, 35);
+    assert.equal(listed.lesson_slots.length, 11);
+    assert.equal(listed.lesson_slots[0].occupied, false, '第 1 课默认空出待上传');
+    assert.equal(listed.lesson_slots[10].occupied, true, '第 11 课默认已就绪');
+
+    const detail = articles.getArticle('seed-lesson-11');
+    assert.equal(detail.analysis.sections.length, 2);
+    assert.equal(detail.analysis.sentences[18].fr.endsWith('de peinture.'), true, '第 19 句截断应已补全为 de peinture.');
+    assert.ok(detail.analysis.vocab_list.length >= 25);
+
+    const texts = detail.analysis.vocab_list.flatMap((v) => [v.meaning_zh, ...(v.zh_synonyms || [])]);
+    assert.deepEqual(findUnmappedCjkChars(texts.join('')), []);
+  });
+});
+
+test('ICU 拼音兜底支持未预录汉字，splitArticleText 与分片分析排序正确', async () => {
+  assert.deepEqual(chineseToPinyinVariants('朋友'), ['pengyou']);
+  assert.deepEqual(chineseToPinyinVariants('学校'), ['xuexiao']);
+  assert.deepEqual(chineseToPinyinVariants('老师'), ['laoshi']);
+  assert.deepEqual(chineseToPinyinVariants('图书馆'), ['tushuguan']);
+  assert.ok(chineseToPinyinVariants('旅游').includes('lvyou'));
+
+  const parsed = splitArticleText([
+    'Chapitre 1',
+    '- Bonjour, Paul.',
+    '- Salut, tu habites dans un nouvel immeuble ?',
+    'Chapitre 2',
+    'La chambre donne sur le jardin.',
+  ].join('\n'));
+  assert.equal(parsed.sections.length, 2);
+  assert.equal(parsed.sentences.length, 3);
+  assert.equal(parsed.sentences[2].section, 'Chapitre 2');
+
+  await withTempEnv({ llmMock: '1' }, async ({ articles }) => {
+    // 构造 16 句验证超过 CHUNK_SIZE(12) 时自动分片调用与合并
+    const longLines = ['Leçon Test'];
+    for (let i = 1; i <= 16; i += 1) {
+      longLines.push(`La pièce numéro ${i} est lumineuse et agréable.`);
+    }
+    const created1 = await articles.createArticle({
+      lessonNo: 1,
+      title: '第 1 课测试',
+      rawText: longLines.join('\n'),
+    });
+    const created3 = await articles.createArticle({
+      lessonNo: 3,
+      title: '第 3 课测试',
+      rawText: 'Bonjour ! Voici ma famille.\nMon frère aime lire.',
+    });
+    const createdFree = await articles.createArticle({
+      lessonNo: null,
+      title: '课外短文',
+      rawText: 'Le dimanche matin, je me promène au parc.',
+    });
+
+    assert.equal(created1.analysis.sentences.length, 16);
+    const listed = articles.listArticles();
+    assert.deepEqual(
+      listed.articles.map((a) => a.lesson_no),
+      [1, 3, 11, null],
+      '文章列表必须按 1 → 3 → 11 → 自由文章(null) 排序',
+    );
+    assert.equal(listed.lesson_slots[0].article_id, created1.id);
+    assert.equal(listed.lesson_slots[2].article_id, created3.id);
+    assert.equal(listed.lesson_slots[10].article_id, 'seed-lesson-11');
+
+    // 验证 OCR mock 调用与 PIN 重点句保存
+    const ocr = await articles.ocrImages({ images: ['data:image/jpeg;base64,ZmFrZQ=='] });
+    assert.ok(ocr.raw_text.includes('appartement'));
+    const updated = articles.updateArticle(createdFree.id, { pinnedSentences: [1] });
+    assert.deepEqual(updated.pinned_sentences, [1]);
+  });
+});
+
+test('三关闯关状态机：生词全拼+回队、原句挖空、重点生句本地秒过与 AI 判分，及备份往返', async () => {
+  await withTempEnv({ llmMock: '1' }, async ({ db, articles, drill }) => {
+    const detail = articles.getArticle('seed-lesson-11');
+    const vocabMap = new Map(detail.analysis.vocab_list.map((v) => [v.answer_display, v]));
+    const sentMap = new Map(detail.analysis.sentences.map((s) => [s.index, s]));
+
+    // ---------------- 第 1 关：生词与搭配速测 ----------------
+    const q1 = articles.startQuiz({ articleId: 'seed-lesson-11', stage: 1 });
+    assert.ok(q1.total_items >= 10 && q1.total_items <= 20);
+    let cur = q1.question;
+    let failedOnce = false;
+
+    for (let i = 0; i < 60; i += 1) {
+      if (!cur) break;
+      const v = vocabMap.get(cur.prompt_text)
+        || detail.analysis.vocab_list.find((item) => item.meaning_zh === cur.prompt_text);
+
+      if (!failedOnce) {
+        failedOnce = true;
+        const badRes = await articles.submitQuizAnswer(q1.session_id, {
+          questionId: cur.question_id,
+          answer: cur.answer_lang === 'zh' ? '完全无关的词' : 'reponse_incorrecte',
+        });
+        assert.equal(badRes.correct, false);
+        assert.equal(badRes.remaining_items, q1.total_items, '答错后不得减少待过关数量');
+        cur = badRes.next_question;
+        continue;
+      }
+
+      const ans = cur.answer_lang === 'zh'
+        ? chineseToPinyinVariants(v.meaning_zh)[0]
+        : (v.accepted_fr?.[0] || v.answer_display);
+      const okRes = await articles.submitQuizAnswer(q1.session_id, {
+        questionId: cur.question_id,
+        answer: ans,
+      });
+      assert.equal(okRes.correct, true, `第 1 关答案 ${ans} 应判对`);
+      if (okRes.done) {
+        assert.equal(okRes.remaining_items, 0);
+        assert.equal(okRes.summary.wrong_items.length, 1);
+        break;
+      }
+      cur = okRes.next_question;
+    }
+
+    // ---------------- 第 2 关：课文原句语境挖空（重音严格 + 错题回队） ----------------
+    const q2 = articles.startQuiz({ articleId: 'seed-lesson-11', stage: 2 });
+    assert.ok(q2.total_items >= 15);
+    cur = q2.question;
+    let testedAccentOnce = false;
+    for (let i = 0; i < 50; i += 1) {
+      if (!cur) break;
+      const s = sentMap.get(cur.sentence_index);
+      const expected = s.cloze.answer;
+      if (!testedAccentOnce && expected === 'à') {
+        testedAccentOnce = true;
+        const accRes = await articles.submitQuizAnswer(q2.session_id, {
+          questionId: cur.question_id,
+          answer: 'a',
+        });
+        assert.equal(accRes.correct, false);
+        assert.equal(accRes.reason, 'accent');
+        cur = accRes.next_question;
+        continue;
+      }
+      const res = await articles.submitQuizAnswer(q2.session_id, {
+        questionId: cur.question_id,
+        answer: expected,
+      });
+      assert.equal(res.correct, true);
+      if (res.done) break;
+      cur = res.next_question;
+    }
+
+    // ---------------- 第 3 关：重点生句中译法（本地秒过 + AI 判分 + 回队） ----------------
+    const q3 = articles.startQuiz({ articleId: 'seed-lesson-11', stage: 3 });
+    assert.ok(q3.total_items >= 10);
+    cur = q3.question;
+    let stage3WrongOnce = false;
+    for (let i = 0; i < 40; i += 1) {
+      if (!cur) break;
+      const s = sentMap.get(cur.sentence_index);
+      if (!stage3WrongOnce) {
+        stage3WrongOnce = true;
+        const badRes = await articles.submitQuizAnswer(q3.session_id, {
+          questionId: cur.question_id,
+          answer: 'Je mange une pomme.',
+        });
+        assert.equal(badRes.correct, false);
+        cur = badRes.next_question;
+        continue;
+      }
+      // 故意不写开头的 "- " 与结尾句号，验证本地精确归一化秒过
+      const strippedFr = s.fr.replace(/^-\s*/, '').replace(/[.!?]+$/, '');
+      const okRes = await articles.submitQuizAnswer(q3.session_id, {
+        questionId: cur.question_id,
+        answer: strippedFr,
+      });
+      assert.equal(okRes.correct, true);
+      assert.equal(okRes.via, 'exact_local');
+      if (okRes.done) break;
+      cur = okRes.next_question;
+    }
+
+    const afterDetail = articles.getArticle('seed-lesson-11');
+    assert.equal(afterDetail.stage_status.stage1_cleared, true);
+    assert.equal(afterDetail.stage_status.stage2_cleared, true);
+    assert.equal(afterDetail.stage_status.stage3_cleared, true);
+    assert.equal(afterDetail.quiz_runs.length, 3);
+
+    // ---------------- 一键收录到第 98 课速背词库（幂等 + 基线隔离） ----------------
+    assert.equal(drill.catalog({ lessonId: 98 }).total, 409, '收录前第 98 课应严格保持 409 词');
+    const col1 = articles.collectVocabToDrill('seed-lesson-11', { vocabIds: ['av_1', 'av_14'] });
+    assert.equal(col1.added_count, 2);
+    const col2 = articles.collectVocabToDrill('seed-lesson-11', { vocabIds: ['av_1', 'av_14'] });
+    assert.equal(col2.total_collected, 2, '重复点击收录必须幂等去重');
+
+    const catAfter = drill.catalog({ lessonId: 98 });
+    assert.equal(catAfter.total, 411);
+    const customCat = catAfter.categories.find((c) => c.name === '课文生词');
+    assert.equal(customCat?.total, 2);
+
+    // 验证 exportAll / importAll 完整保留文章分析、闯关记录与自定义第 98 课生词
+    const dumped = exportAll(db);
+    assert.equal(dumped.tables.article_analyses.length, 1);
+    assert.equal(dumped.tables.article_quiz_runs.length, 3);
+    assert.equal(dumped.tables.drill_custom_words.length, 2);
+
+    const tmpDb2 = openDatabase(':memory:');
+    initializeContent(tmpDb2, articles ? createContent(DATA_DIR) : null);
+    importAll(tmpDb2, dumped);
+    assert.equal(tmpDb2.prepare('SELECT COUNT(*) AS n FROM article_analyses').get().n, 1);
+    assert.equal(tmpDb2.prepare('SELECT COUNT(*) AS n FROM article_quiz_runs').get().n, 3);
+    assert.equal(tmpDb2.prepare('SELECT COUNT(*) AS n FROM drill_custom_words').get().n, 2);
+    tmpDb2.close();
+  });
+});

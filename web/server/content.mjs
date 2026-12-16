@@ -73,6 +73,8 @@ export function createContent(dataDir) {
   const lesson97Seed = fs.existsSync(l97Path) ? readJson(l97Path) : { items: [] };
   const l98HousingPath = path.join(dataDir, 'lesson98_housing_seed.json');
   const lesson98HousingSeed = fs.existsSync(l98HousingPath) ? readJson(l98HousingPath) : { items: [] };
+  const articleSeedPath = path.join(dataDir, 'article_reading_seed.json');
+  const articleReadingSeed = fs.existsSync(articleSeedPath) ? readJson(articleSeedPath) : { articles: [] };
 
   const wordById = new Map(words.map((w) => [w.id, w]));
   const wordByLemma = new Map();
@@ -287,6 +289,7 @@ export function createContent(dataDir) {
     supplementaryNounsSeed,
     lesson97Seed,
     lesson98HousingSeed,
+    articleReadingSeed,
     wordsForLesson,
     lessonWords,
     buildLexicon,

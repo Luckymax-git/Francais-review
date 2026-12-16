@@ -1147,6 +1147,62 @@ const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_dictee_sessions_created ON dictee_sessions(created_at DESC);
     `,
   },
+  {
+    version: 24,
+    // 文章分析（精读）：课文解析、三关闯关记录与自定义课文生词收录（L98 联动）。
+    sql: `
+      CREATE TABLE IF NOT EXISTS article_analyses (
+        id TEXT PRIMARY KEY,
+        lesson_no INTEGER,
+        title TEXT NOT NULL,
+        source_type TEXT NOT NULL DEFAULT 'text',
+        raw_text TEXT NOT NULL,
+        analysis_json TEXT NOT NULL,
+        pinned_sentences_json TEXT NOT NULL DEFAULT '[]',
+        stage_status_json TEXT NOT NULL DEFAULT '{}',
+        model TEXT NOT NULL DEFAULT '',
+        provider TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_articles_lesson_sort
+        ON article_analyses(lesson_no, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS article_quiz_runs (
+        id TEXT PRIMARY KEY,
+        article_id TEXT NOT NULL,
+        stage INTEGER NOT NULL,
+        total_items INTEGER NOT NULL,
+        total_attempts INTEGER NOT NULL,
+        wrong_count INTEGER NOT NULL DEFAULT 0,
+        wrong_items_json TEXT NOT NULL DEFAULT '[]',
+        passed INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_article_quiz_runs_article
+        ON article_quiz_runs(article_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS drill_custom_words (
+        word_id TEXT PRIMARY KEY,
+        article_id TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT '课文生词',
+        sub_group TEXT NOT NULL DEFAULT '',
+        lemma TEXT NOT NULL,
+        pos_raw TEXT NOT NULL DEFAULT 'expr.',
+        gender TEXT NOT NULL DEFAULT 'none',
+        answer_display TEXT NOT NULL,
+        fr_speech TEXT NOT NULL,
+        zh_speech TEXT NOT NULL,
+        sense_zh TEXT NOT NULL,
+        zh_synonyms_json TEXT NOT NULL DEFAULT '[]',
+        accepted_json TEXT NOT NULL DEFAULT '[]',
+        grading_rule TEXT NOT NULL DEFAULT 'relaxed_phrase',
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 export const XV1_KNOWN_INTRODUCED_AT = '2026-01-01T00:00:00.000Z';
@@ -1958,6 +2014,7 @@ export function exportAll(db) {
     'activity_batches', 'import_batches', 'llm_cache', 'session_plans',
     'micro_sprint_sessions', 'activity_buffer', 'activity_generation_runs',
     'drill_cleared', 'dictee_sessions',
+    'article_analyses', 'article_quiz_runs', 'drill_custom_words',
   ];
   const out = { version: 1, exported_at: nowIso(), tables: {} };
   for (const table of tables) out.tables[table] = db.prepare(`SELECT * FROM ${table}`).all();
@@ -1975,6 +2032,7 @@ export function importAll(db, payload) {
     'activity_batches', 'import_batches', 'llm_cache', 'settings', 'session_plans',
     'micro_sprint_sessions', 'activity_buffer', 'activity_generation_runs',
     'drill_cleared', 'dictee_sessions',
+    'article_analyses', 'article_quiz_runs', 'drill_custom_words',
   ];
   withTransaction(db, () => {
     for (const table of allowed) {
