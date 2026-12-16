@@ -1,8 +1,9 @@
 /**
  * 文章分析（精读）视图：
- * - 列表与课次导航条（支持第 1–11 课空位提示，已预置第 11 课《Fille au pair / Journal de Xiaomei》）
+ * - 列表与课次槽位导航（支持第 1–11 课空位提示，已预置第 11 课《Fille au pair / Journal de Xiaomei》）
  * - 双渠道导入（粘贴法语文本 / 上传或 Ctrl+V 粘贴课文截图走 Gemini 4 OCR 校对）
- * - 左文右讲精读工作台（高亮生词、按需单句点播朗读、生词/语法难点/生句解析、星标重点句、一键收录第 98 课）
+ * - 流式书卷排版 + 双栏独立滚动 + 零闪烁局部 DOM 更新精读工作台
+ * - 支持字号缩放（A-/A+）、生词标亮开关、行间双语开关、译文遮罩（blur-to-reveal）、按需点播朗读与一键收录第 98 课
  * - 三关递进闯关（① 生词/搭配全拼速测 → ② 原句语境挖空 → ③ 重点生句 AI 语义判分，错题回队循环）
  */
 import { api, get, post } from '../api.js';
@@ -28,6 +29,22 @@ const STAGE_META = {
   2: { title: '第 2 关 · 原句语境挖空', short: '② 原句挖空' },
   3: { title: '第 3 关 · 重点生句中译法', short: '③ 重点生句' },
 };
+
+const FONT_SCALE_KEY = 'fr_article_font_scale';
+
+function loadFontScale() {
+  try {
+    const v = Number(localStorage.getItem(FONT_SCALE_KEY));
+    if (Number.isFinite(v) && v >= 0.85 && v <= 1.25) return Math.round(v * 100) / 100;
+  } catch { /* ignore */ }
+  return 1;
+}
+
+function saveFontScale(val) {
+  try {
+    localStorage.setItem(FONT_SCALE_KEY, String(val));
+  } catch { /* ignore */ }
+}
 
 function formatDuration(ms) {
   const secs = Math.max(1, Math.round((Number(ms) || 0) / 1000));
@@ -70,41 +87,96 @@ async function compressImageFile(file) {
 }
 
 /**
- * 在句子 DOM 中柔和标注命中的超纲生词片段（纯文本拼接，无 HTML 注入风险）。
+ * 将同小节句子按对话轮次或自然段落分组，让课文以完整文章/对话形态呈现（非逐句加框）。
  */
-function renderHighlightedSentence(sentenceFr, vocabList = []) {
-  const text = String(sentenceFr || '');
-  const surfaces = vocabList
-    .filter((v) => v?.surface && v.is_unknown !== false)
-    .map((v) => String(v.surface).trim())
-    .filter((s) => s.length >= 2)
-    .sort((a, b) => b.length - a.length);
+function groupSectionSentences(sectionSentences) {
+  const hasDialogueMarkers = sectionSentences.some((s) => /^[-–—]\s*/.test(String(s.fr || '').trim()));
+  const paragraphs = [];
 
-  if (!surfaces.length) return [document.createTextNode(text)];
+  if (hasDialogueMarkers) {
+    let current = [];
+    for (const s of sectionSentences) {
+      const startsTurn = /^[-–—]\s*/.test(String(s.fr || '').trim());
+      if (startsTurn && current.length) {
+        paragraphs.push({ isDialogue: true, sentences: current });
+        current = [];
+      }
+      current.push(s);
+    }
+    if (current.length) paragraphs.push({ isDialogue: true, sentences: current });
+    return paragraphs;
+  }
+
+  // 叙事/日记体：每 3 句组成一个舒适阅读自然段
+  for (let i = 0; i < sectionSentences.length; i += 3) {
+    paragraphs.push({
+      isDialogue: false,
+      sentences: sectionSentences.slice(i, i + 3),
+    });
+  }
+  return paragraphs;
+}
+
+function bindFrenchPunctuation(text) {
+  return String(text || '').replace(/\s+([?!:;»])/g, '\u00A0$1');
+}
+
+function renderInlineSentenceTokens(sentenceFr, vocabList = [], { onVocabClick = null } = {}) {
+  const text = String(sentenceFr || '');
+  const vocabEntries = (Array.isArray(vocabList) ? vocabList : [])
+    .filter((v) => v?.surface && v.is_unknown !== false)
+    .map((v) => ({
+      surface: String(v.surface).trim(),
+      lemma: String(v.lemma || v.surface).trim().toLowerCase(),
+    }))
+    .filter((v) => v.surface.length >= 2)
+    .sort((a, b) => b.surface.length - a.surface.length);
+
+  if (!vocabEntries.length) return [document.createTextNode(bindFrenchPunctuation(text))];
 
   const ranges = [];
   const lower = text.toLowerCase();
-  for (const s of surfaces) {
-    const needle = s.toLowerCase();
+  for (const entry of vocabEntries) {
+    const needle = entry.surface.toLowerCase();
     let idx = lower.indexOf(needle);
     while (idx !== -1) {
       const end = idx + needle.length;
       const overlaps = ranges.some((r) => !(end <= r.start || idx >= r.end));
-      if (!overlaps) ranges.push({ start: idx, end });
+      if (!overlaps) ranges.push({ start: idx, end, lemma: entry.lemma });
       idx = lower.indexOf(needle, end);
     }
   }
-  if (!ranges.length) return [document.createTextNode(text)];
+  if (!ranges.length) return [document.createTextNode(bindFrenchPunctuation(text))];
 
   ranges.sort((a, b) => a.start - b.start);
   const nodes = [];
   let cursor = 0;
   for (const r of ranges) {
-    if (r.start > cursor) nodes.push(document.createTextNode(text.slice(cursor, r.start)));
-    nodes.push(el('mark', { class: 'article-unk-mark' }, text.slice(r.start, r.end)));
+    if (r.start > cursor) nodes.push(document.createTextNode(bindFrenchPunctuation(text.slice(cursor, r.start))));
+    const mark = el('span', {
+      class: 'article-unk-mark',
+      dataset: { lemma: r.lemma },
+      onclick: onVocabClick
+        ? (e) => {
+          e.stopPropagation();
+          onVocabClick(r.lemma);
+        }
+        : null,
+    }, text.slice(r.start, r.end));
     cursor = r.end;
+
+    // 若标亮词紧接法语标点（如 Bienvenue ! 或 au pair.），包在同一 nowrap 容器防止孤立标点换行
+    const rest = text.slice(cursor);
+    const punctMatch = rest.match(/^(\s*[?!:;.,»]+)/);
+    if (punctMatch) {
+      const glued = bindFrenchPunctuation(punctMatch[1]);
+      nodes.push(el('span', { class: 'article-nowrap' }, mark, document.createTextNode(glued)));
+      cursor += punctMatch[1].length;
+    } else {
+      nodes.push(mark);
+    }
   }
-  if (cursor < text.length) nodes.push(document.createTextNode(text.slice(cursor)));
+  if (cursor < text.length) nodes.push(document.createTextNode(bindFrenchPunctuation(text.slice(cursor))));
   return nodes;
 }
 
@@ -117,6 +189,12 @@ export class ArticlesView {
       listData: null,
       activeArticle: null,
       selectedIndex: 1,
+      readerPrefs: {
+        fontScale: loadFontScale(),
+        showHighlights: true,
+        showInlineZh: false,
+        blurZh: false,
+      },
       importDraft: {
         mode: 'text', // text | ocr
         lessonNo: 1,
@@ -126,14 +204,23 @@ export class ArticlesView {
         images: [],
         warnings: [],
       },
-      quiz: null, // { sessionId, articleId, stage, sequence, totalItems, remainingItems, question, feedback, summary }
+      quiz: null,
       showHint: false,
     };
+    if (!this.cache.readerPrefs) {
+      this.cache.readerPrefs = {
+        fontScale: loadFontScale(),
+        showHighlights: true,
+        showInlineZh: false,
+        blurZh: false,
+      };
+    }
     this.container = null;
     this.busy = false;
     this.mounted = false;
     this.keyHandler = null;
     this.pasteHandler = null;
+    this.readerRefs = null;
   }
 
   async mount(container) {
@@ -165,6 +252,7 @@ export class ArticlesView {
 
   unmount() {
     this.mounted = false;
+    this.readerRefs = null;
     if (this.keyHandler) document.removeEventListener('keydown', this.keyHandler);
     if (this.pasteHandler) document.removeEventListener('paste', this.pasteHandler);
     stopActiveAudio();
@@ -177,16 +265,31 @@ export class ArticlesView {
 
     if (this.cache.phase === 'reader' && !inField && this.cache.activeArticle) {
       const sentences = this.cache.activeArticle.analysis?.sentences || [];
-      if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      if (!sentences.length) return;
+      const cur = Number(this.cache.selectedIndex) || 1;
+      if (event.key === 'ArrowDown' || event.key === 'j' || event.key === 'J') {
         event.preventDefault();
-        const nextIdx = Math.min(sentences.length, (this.cache.selectedIndex || 1) + 1);
-        this.cache.selectedIndex = nextIdx;
-        this.renderReader();
-      } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+        const nextIdx = Math.min(sentences.length, cur + 1);
+        this.selectSentence(nextIdx, { scroll: true });
+      } else if (event.key === 'ArrowUp' || event.key === 'k' || event.key === 'K') {
         event.preventDefault();
-        const prevIdx = Math.max(1, (this.cache.selectedIndex || 1) - 1);
-        this.cache.selectedIndex = prevIdx;
-        this.renderReader();
+        const prevIdx = Math.max(1, cur - 1);
+        this.selectSentence(prevIdx, { scroll: true });
+      } else if (event.key === 'r' || event.key === 'R') {
+        const s = sentences.find((it) => Number(it.index) === cur);
+        if (s) {
+          event.preventDefault();
+          playBilingualAudio({
+            text: s.fr,
+            lang: 'fr',
+            voice: getVoice(this.ctx),
+            rate: getSavedRate(this.ctx),
+            scope: 'sentence',
+          });
+        }
+      } else if (event.key === 's' || event.key === 'S') {
+        event.preventDefault();
+        this.togglePinSentence(cur);
       }
       return;
     }
@@ -220,6 +323,7 @@ export class ArticlesView {
         type: 'button',
         onclick: onClick || (() => {
           stopActiveAudio();
+          this.readerRefs = null;
           if (this.onBack) this.onBack();
         }),
       }, label),
@@ -229,7 +333,10 @@ export class ArticlesView {
   /* ------------------------------ 数据加载与动作 ------------------------------ */
 
   async loadList() {
-    if (this.container) this.container.replaceChildren(skeletonPage());
+    this.readerRefs = null;
+    if (this.container && !this.container.firstElementChild) {
+      this.container.replaceChildren(skeletonPage());
+    }
     try {
       const { data } = await get('/api/articles');
       this.cache.listData = data;
@@ -244,6 +351,7 @@ export class ArticlesView {
     if (this.busy) return;
     this.busy = true;
     stopActiveAudio();
+    this.readerRefs = null;
     try {
       const { data } = await get(`/api/articles/${encodeURIComponent(articleId)}`);
       this.cache.activeArticle = data;
@@ -307,6 +415,7 @@ export class ArticlesView {
     }
     this.busy = true;
     setBusy(triggerBtn, true);
+    this.readerRefs = null;
     try {
       const { data } = await post('/api/articles', {
         title: draft.title,
@@ -343,7 +452,13 @@ export class ArticlesView {
         body: { pinned_sentences: [...pinned] },
       });
       this.cache.activeArticle = data;
-      if (this.mounted) this.renderReader();
+      if (!this.mounted) return;
+      if (this.readerRefs) {
+        this.updateSentenceKeyIndicator(sentenceIndex);
+        this.renderInspector(this.cache.selectedIndex);
+      } else {
+        this.renderReader();
+      }
     } catch (error) {
       toast(error?.message || '保存重点句标记失败', { type: 'err' });
     }
@@ -363,7 +478,14 @@ export class ArticlesView {
         if (collectedSet.has(v.custom_word_id)) v.collected = true;
       }
       toast(`已收录 ${data.added_count} 个生词到第 98 课「课文生词」速背库`, { type: 'ok' });
-      if (this.mounted) this.renderReader();
+      if (!this.mounted) return;
+      if (this.readerRefs) {
+        this.updateToolbarCollectState();
+        this.renderInspector(this.cache.selectedIndex);
+        this.updateVocabDrawer();
+      } else {
+        this.renderReader();
+      }
     } catch (error) {
       toast(error?.message || '收录生词失败', { type: 'err' });
     } finally {
@@ -395,6 +517,7 @@ export class ArticlesView {
     this.busy = true;
     setBusy(triggerBtn, true);
     stopActiveAudio();
+    this.readerRefs = null;
     try {
       const { data } = await post(`/api/articles/${encodeURIComponent(art.id)}/quiz/start`, {
         stage,
@@ -454,7 +577,6 @@ export class ArticlesView {
     if (!quiz) return;
     stopActiveAudio();
     if (quiz.feedback?.done && quiz.summary) {
-      quiz.phase = 'summary';
       this.cache.phase = 'summary';
       this.renderQuizSummary();
       return;
@@ -470,6 +592,7 @@ export class ArticlesView {
   /* ------------------------------ 1. 文章列表与课次槽位 ------------------------------ */
 
   renderList() {
+    this.readerRefs = null;
     const data = this.cache.listData;
     if (!data) return;
     const articles = data.articles || [];
@@ -483,7 +606,7 @@ export class ArticlesView {
             `第 1–10 课留待上传 · 已预置第 11 课示范精读${data.llm_available ? '' : '（当前未配置 AI Key，仍可精读/刷第 11 课）'}`),
         ),
         el('button', {
-          class: 'btn btn-primary',
+          class: 'btn btn-primary btn-sm',
           type: 'button',
           onclick: () => {
             const firstEmpty = slots.find((s) => !s.occupied)?.lesson_no ?? null;
@@ -492,7 +615,7 @@ export class ArticlesView {
             this.cache.phase = 'import';
             this.renderImport();
           },
-        }, el('span', { html: icon('sparkle', 16) }), '导入新课文 / 文章'),
+        }, el('span', { html: icon('sparkle', 15) }), '导入新课文 / 文章'),
       ),
       el('div', { class: 'article-slot-strip', style: 'margin-top:12px' },
         ...slots.map((slot) => el('button', {
@@ -520,7 +643,7 @@ export class ArticlesView {
       ? el('div', { class: 'article-list-grid' },
         ...articles.map((a) => {
           const st = a.stage_status || {};
-          return el('article', { class: 'card article-item-card' },
+          return el('article', { class: 'card card-tight article-item-card' },
             el('div', { class: 'row-between', style: 'gap:10px;align-items:flex-start' },
               el('div', {},
                 el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
@@ -529,7 +652,7 @@ export class ArticlesView {
                   a.source_type === 'seed' ? el('span', { class: 'badge badge-ok' }, '预置精读') : null,
                   a.source_type === 'photo' ? el('span', { class: 'badge' }, '截图 OCR') : null,
                 ),
-                el('h2', { style: 'font-size:19px;margin:8px 0 4px' }, a.title),
+                el('h2', { style: 'font-size:18px;margin:8px 0 4px;font-family:var(--fr)' }, a.title),
               ),
               el('button', {
                 class: 'btn btn-quiet btn-sm',
@@ -538,21 +661,21 @@ export class ArticlesView {
                 onclick: () => this.handleDeleteArticle(a),
               }, el('span', { html: icon('trash', 15) })),
             ),
-            a.summary_zh ? el('p', { class: 'muted tiny', style: 'line-height:1.6;margin:4px 0 10px' }, a.summary_zh) : null,
+            a.summary_zh ? el('p', { class: 'muted tiny', style: 'line-height:1.6;margin:2px 0 10px' }, a.summary_zh) : null,
             el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
               el('span', { class: 'badge' }, `${a.sentence_count} 句`),
               el('span', { class: 'badge' }, `${a.vocab_count} 词/搭配`),
               el('span', { class: 'badge' }, `${a.cloze_count} 挖空`),
               el('span', { class: 'badge' }, `${a.key_sentence_count} 生句`),
             ),
-            el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px' },
+            el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px' },
               el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
                 el('span', { class: `badge ${st.stage1_cleared ? 'badge-ok' : ''}` }, `① ${st.stage1_cleared ? '已过关 ✓' : '待闯关'}`),
                 el('span', { class: `badge ${st.stage2_cleared ? 'badge-ok' : ''}` }, `② ${st.stage2_cleared ? '已过关 ✓' : '待闯关'}`),
                 el('span', { class: `badge ${st.stage3_cleared ? 'badge-ok' : ''}` }, `③ ${st.stage3_cleared ? '已过关 ✓' : '待闯关'}`),
               ),
               el('button', {
-                class: 'btn btn-primary',
+                class: 'btn btn-primary btn-sm',
                 type: 'button',
                 onclick: () => this.openArticle(a.id),
               }, '进入精读与闯关 →'),
@@ -561,12 +684,12 @@ export class ArticlesView {
         }))
       : el('div', { class: 'card' }, el('p', { class: 'muted' }, '暂无文章，点击上方「导入新课文 / 文章」添加。'));
 
-    this.container.replaceChildren(el('div', { class: 'page' },
+    this.container.replaceChildren(el('div', { class: 'page stack' },
       this.backBar(),
       pageHead({
         eyebrow: '活动 · 文章分析',
         title: '文章精读与三关闯关',
-        sub: '逐句剖析生词/语法难点/重点生句 → 生词全拼速测 · 原句挖空 · 重点句中译法',
+        sub: '流式原文精读 + 逐句语法难点与生词拆解 → 生词全拼速测 · 原句挖空 · 重点句中译法',
       }),
       slotStrip,
       cards,
@@ -576,6 +699,7 @@ export class ArticlesView {
   /* ------------------------------ 2. 文本 / 截图导入页 ------------------------------ */
 
   renderImport() {
+    this.readerRefs = null;
     const draft = this.cache.importDraft;
     const lessonChoices = [null, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     const fileInput = el('input', {
@@ -599,12 +723,12 @@ export class ArticlesView {
           el('div', { class: 'row', style: 'gap:8px' },
             fileInput,
             el('button', {
-              class: 'btn btn-quiet',
+              class: 'btn btn-quiet btn-sm',
               type: 'button',
               onclick: () => fileInput.click(),
             }, el('span', { html: icon('upload', 15) }), '选择截图'),
             el('button', {
-              class: 'btn btn-primary',
+              class: 'btn btn-primary btn-sm',
               type: 'button',
               disabled: !draft.images.length,
               onclick: (e) => this.runOcrExtract(e.currentTarget),
@@ -708,229 +832,459 @@ export class ArticlesView {
     ));
   }
 
-  /* ------------------------------ 3. 左文右讲精读工作台 ------------------------------ */
+  /* ------------------------------ 3. 流式文章精读 + 零闪烁局部更新 ------------------------------ */
+
+  applyReaderPrefsToDom() {
+    if (!this.readerRefs) return;
+    const { workspace, fontReadout, highlightBtn, inlineZhBtn, blurBtn } = this.readerRefs;
+    const prefs = this.cache.readerPrefs;
+    workspace.style.setProperty('--article-font-scale', String(prefs.fontScale));
+    workspace.classList.toggle('hide-unk-marks', !prefs.showHighlights);
+    workspace.classList.toggle('show-inline-zh', Boolean(prefs.showInlineZh));
+    workspace.classList.toggle('blur-zh', Boolean(prefs.blurZh));
+    fontReadout.textContent = `${Math.round(prefs.fontScale * 100)}%`;
+    highlightBtn.classList.toggle('active', Boolean(prefs.showHighlights));
+    inlineZhBtn.classList.toggle('active', Boolean(prefs.showInlineZh));
+    blurBtn.classList.toggle('active', Boolean(prefs.blurZh));
+  }
+
+  updateSentenceKeyIndicator(sentenceIndex) {
+    const art = this.cache.activeArticle;
+    const sentEl = this.readerRefs?.sentEls?.get(Number(sentenceIndex));
+    if (!art || !sentEl) return;
+    const s = (art.analysis?.sentences || []).find((it) => Number(it.index) === Number(sentenceIndex));
+    if (!s) return;
+    const pinnedSet = new Set(art.pinned_sentences || []);
+    const isKey = Boolean(s.is_key_sentence || pinnedSet.has(Number(sentenceIndex)));
+    const existingDot = sentEl.querySelector('.article-key-dot');
+    if (isKey && !existingDot) {
+      sentEl.append(el('span', { class: 'article-key-dot', title: '重点生句' }, '★'));
+    } else if (!isKey && existingDot) {
+      existingDot.remove();
+    }
+  }
+
+  updateToolbarCollectState() {
+    const art = this.cache.activeArticle;
+    const btn = this.readerRefs?.collectBtn;
+    if (!art || !btn) return;
+    const vocabList = art.analysis?.vocab_list || [];
+    const unknownCount = vocabList.filter((v) => v.is_unknown !== false).length;
+    const uncollected = vocabList.filter((v) => v.is_unknown !== false && !v.collected).length;
+    btn.textContent = uncollected > 0
+      ? `+ 收录 ${uncollected} 生词至98课`
+      : `生词已全部收录 (${unknownCount}) ✓`;
+  }
+
+  updateVocabDrawer() {
+    const art = this.cache.activeArticle;
+    const grid = this.readerRefs?.drawerGrid;
+    if (!art || !grid) return;
+    const vocabList = art.analysis?.vocab_list || [];
+    grid.replaceChildren(
+      ...vocabList.map((v) => el('div', { class: `drill-catalog-row ${v.collected ? 'cleared' : ''}` },
+        el('div', {},
+          el('span', { class: 'drill-fr-word', lang: 'fr' }, v.answer_display || v.surface),
+          el('span', { class: 'muted tiny', style: 'margin-left:8px' }, v.meaning_zh),
+          v.collected ? el('span', { class: 'badge badge-ok', style: 'margin-left:8px' }, '已入第98课') : null,
+        ),
+        el('div', { class: 'muted tiny' }, `第 ${(v.sentence_indices || []).join(', ')} 句 · ${v.pos || ''}`),
+      )),
+    );
+  }
+
+  selectSentence(index, { scroll = false, focusLemma = null } = {}) {
+    const art = this.cache.activeArticle;
+    if (!art || !this.readerRefs) return;
+    const sentences = art.analysis?.sentences || [];
+    if (!sentences.length) return;
+
+    const target = sentences.find((s) => Number(s.index) === Number(index)) || sentences[0];
+    const nextIdx = Number(target.index);
+    const prevIdx = Number(this.cache.selectedIndex);
+    this.cache.selectedIndex = nextIdx;
+
+    const prevEl = this.readerRefs.sentEls.get(prevIdx);
+    if (prevEl && prevIdx !== nextIdx) {
+      prevEl.classList.remove('is-active');
+      prevEl.removeAttribute('aria-current');
+    }
+    const nextEl = this.readerRefs.sentEls.get(nextIdx);
+    if (nextEl) {
+      nextEl.classList.add('is-active');
+      nextEl.setAttribute('aria-current', 'true');
+      if (scroll) nextEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+
+    this.renderInspector(nextIdx, { focusLemma });
+  }
+
+  renderInspector(sentenceIndex, { focusLemma = null } = {}) {
+    const art = this.cache.activeArticle;
+    const host = this.readerRefs?.inspectorBody;
+    if (!art || !host) return;
+
+    const analysis = art.analysis || {};
+    const sentences = analysis.sentences || [];
+    const vocabList = analysis.vocab_list || [];
+    const pinnedSet = new Set(art.pinned_sentences || []);
+    const s = sentences.find((it) => Number(it.index) === Number(sentenceIndex)) || sentences[0];
+    if (!s) return;
+
+    const isPinned = pinnedSet.has(Number(s.index));
+    const isKey = Boolean(s.is_key_sentence || isPinned);
+    const vocabByLemma = new Map(vocabList.map((v) => [String(v.lemma || v.surface).toLowerCase(), v]));
+
+    let focusedRow = null;
+    const vocabNodes = (s.vocab && s.vocab.length)
+      ? el('div', { class: 'article-vocab-list' },
+        ...s.vocab.map((v) => {
+          const lemmaKey = String(v.lemma || v.surface).toLowerCase();
+          const master = vocabByLemma.get(lemmaKey);
+          const isCollected = Boolean(master?.collected);
+          const isFocused = Boolean(focusLemma && lemmaKey === String(focusLemma).toLowerCase());
+          const row = el('div', { class: `article-vocab-row ${isFocused ? 'is-focused-vocab' : ''}` },
+            el('div', { class: 'row-between', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
+              el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' },
+                el('span', { class: `badge ${v.is_unknown !== false ? 'badge-l3' : ''}` }, v.is_unknown !== false ? '超纲' : '搭配'),
+                el('strong', { lang: 'fr' }, master?.answer_display || v.surface),
+                v.pos ? el('span', { class: 'tiny muted' }, v.pos) : null,
+                el('span', { class: 'article-zh-reveal', onclick: (e) => e.currentTarget.classList.toggle('is-unblurred') }, `— ${v.meaning_zh}`),
+              ),
+              el('div', { class: 'row', style: 'gap:6px' },
+                el('button', {
+                  type: 'button',
+                  class: 'btn btn-quiet btn-sm',
+                  title: '单词发音',
+                  onclick: () => playBilingualAudio({
+                    text: master?.answer_display || v.surface,
+                    lang: 'fr',
+                    voice: getVoice(this.ctx),
+                    rate: getSavedRate(this.ctx),
+                    scope: 'word',
+                  }),
+                }, el('span', { html: icon('volume', 14) })),
+                master
+                  ? el('button', {
+                    type: 'button',
+                    class: `btn btn-sm ${isCollected ? 'btn-ok' : 'btn-quiet'}`,
+                    disabled: isCollected,
+                    onclick: (e) => this.collectVocab([master.id], e.currentTarget),
+                  }, isCollected ? '已入98课 ✓' : '+ 98课')
+                  : null,
+              ),
+            ),
+            v.note_zh ? el('div', { class: 'tiny muted', style: 'margin-top:4px' }, v.note_zh) : null,
+          );
+          if (isFocused) focusedRow = row;
+          return row;
+        }))
+      : el('p', { class: 'muted tiny', style: 'margin-top:6px' }, '本句词汇均已在此前已学课次词表中覆盖。');
+
+    const grammarNodes = (s.grammar_points && s.grammar_points.length)
+      ? el('div', { class: 'article-grammar-items' },
+        ...s.grammar_points.map((g) => el('div', { class: 'article-grammar-card' },
+          el('strong', { style: 'font-size:14px' }, g.title),
+          g.span ? el('div', { class: 'tiny', lang: 'fr', style: 'color:var(--accent);margin:3px 0;font-family:var(--fr)' }, g.span) : null,
+          el('p', { class: 'tiny', style: 'line-height:1.65;margin:0;color:var(--ink-2)' }, g.explanation_zh),
+        )))
+      : el('p', { class: 'muted tiny', style: 'margin-top:6px' }, '本句为常规基础陈述或交际用语，无额外复杂难点。');
+
+    const nodes = [
+      el('div', { class: 'article-inspector-head' },
+        el('div', { class: 'row', style: 'gap:8px;align-items:center' },
+          el('span', { class: 'badge badge-l1 mono' }, `${s.index} / ${sentences.length}`),
+          s.section ? el('span', { class: 'tiny muted' }, s.section) : null,
+        ),
+        el('div', { class: 'row', style: 'gap:6px' },
+          el('button', {
+            type: 'button',
+            class: 'btn btn-quiet btn-sm',
+            disabled: s.index <= 1,
+            onclick: () => this.selectSentence(Math.max(1, s.index - 1), { scroll: true }),
+          }, '上一句 ↑'),
+          el('button', {
+            type: 'button',
+            class: 'btn btn-quiet btn-sm',
+            disabled: s.index >= sentences.length,
+            onclick: () => this.selectSentence(Math.min(sentences.length, s.index + 1), { scroll: true }),
+          }, '下一句 ↓'),
+        ),
+      ),
+      el('div', { class: 'article-focus-fr', lang: 'fr' },
+        ...renderInlineSentenceTokens(s.fr, s.vocab || []),
+      ),
+      el('div', {
+        class: 'article-focus-zh article-zh-reveal',
+        title: '遮罩模式下点击或悬停显示译文',
+        onclick: (e) => e.currentTarget.classList.toggle('is-unblurred'),
+      }, s.zh),
+      el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:12px' },
+        el('button', {
+          type: 'button',
+          class: 'btn btn-primary btn-sm',
+          onclick: () => playBilingualAudio({
+            text: s.fr,
+            lang: 'fr',
+            voice: getVoice(this.ctx),
+            rate: getSavedRate(this.ctx),
+            scope: 'sentence',
+          }),
+        }, el('span', { html: icon('volume', 15) }), '朗读本句 (R)'),
+        el('button', {
+          type: 'button',
+          class: `btn btn-sm ${isPinned ? 'btn-ok' : 'btn-quiet'}`,
+          onclick: () => this.togglePinSentence(Number(s.index)),
+        }, isPinned ? '★ 已标重点句 (S)' : '☆ 标为第 3 关重点句 (S)'),
+      ),
+      isKey && s.key_reason_zh
+        ? el('div', { class: 'article-key-callout' },
+          el('strong', {}, '重点生句亮点：'),
+          el('span', {}, s.key_reason_zh),
+        )
+        : null,
+      el('div', { class: 'article-inspector-sec' },
+        el('div', { class: 'eyebrow' }, '生词与搭配'),
+        vocabNodes,
+      ),
+      el('div', { class: 'article-inspector-sec' },
+        el('div', { class: 'eyebrow' }, '语法与表达难点'),
+        grammarNodes,
+      ),
+    ].filter(Boolean);
+    host.replaceChildren(...nodes);
+
+    if (focusedRow) {
+      setTimeout(() => focusedRow.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 10);
+    }
+  }
 
   renderReader() {
     const art = this.cache.activeArticle;
     if (!art) return this.loadList();
+
+    // 若已挂载同一篇文章的工作台 DOM，仅做局部状态同步，绝不重建整页！
+    if (this.readerRefs && this.readerRefs.articleId === art.id && this.readerRefs.root?.isConnected) {
+      this.applyReaderPrefsToDom();
+      this.updateToolbarCollectState();
+      this.selectSentence(this.cache.selectedIndex, { scroll: false });
+      return;
+    }
 
     const analysis = art.analysis || {};
     const sentences = analysis.sentences || [];
     const vocabList = analysis.vocab_list || [];
     const pinnedSet = new Set(art.pinned_sentences || []);
     const st = art.stage_status || {};
+    const prefs = this.cache.readerPrefs;
 
     let selectedIdx = Number(this.cache.selectedIndex) || 1;
     if (!sentences.some((s) => Number(s.index) === selectedIdx)) {
       selectedIdx = sentences[0]?.index || 1;
       this.cache.selectedIndex = selectedIdx;
     }
-    const currentSentence = sentences.find((s) => Number(s.index) === selectedIdx) || sentences[0];
 
-    const unknownCount = vocabList.filter((v) => v.is_unknown !== false).length;
-    const uncollectedUnknown = vocabList.filter((v) => v.is_unknown !== false && !v.collected);
+    const fontReadout = el('span', { class: 'article-font-readout' }, `${Math.round(prefs.fontScale * 100)}%`);
+    const highlightBtn = el('button', {
+      type: 'button',
+      class: `article-ctrl-btn ${prefs.showHighlights ? 'active' : ''}`,
+      title: '切换超纲生词下划线标亮',
+      onclick: () => {
+        prefs.showHighlights = !prefs.showHighlights;
+        this.applyReaderPrefsToDom();
+      },
+    }, '生词标亮');
+    const inlineZhBtn = el('button', {
+      type: 'button',
+      class: `article-ctrl-btn ${prefs.showInlineZh ? 'active' : ''}`,
+      title: '在文章段落下方显示中文翻译',
+      onclick: () => {
+        prefs.showInlineZh = !prefs.showInlineZh;
+        this.applyReaderPrefsToDom();
+      },
+    }, '双语');
+    const blurBtn = el('button', {
+      type: 'button',
+      class: `article-ctrl-btn ${prefs.blurZh ? 'active' : ''}`,
+      title: '遮罩中文译文以便看原文回忆（悬停或点击揭示）',
+      onclick: () => {
+        prefs.blurZh = !prefs.blurZh;
+        this.applyReaderPrefsToDom();
+      },
+    }, '遮罩');
 
-    const topBar = el('div', { class: 'card card-tight' },
-      el('div', { class: 'row-between', style: 'gap:12px;flex-wrap:wrap;align-items:center' },
-        el('div', {},
-          el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
-            el('span', { class: 'badge badge-l1' }, art.lesson_no ? `第 ${art.lesson_no} 课` : '自由文章'),
-            el('strong', { style: 'font-size:18px' }, art.title),
-          ),
-          analysis.summary_zh
-            ? el('p', { class: 'muted tiny', style: 'margin-top:6px;line-height:1.55' }, analysis.summary_zh)
-            : null,
-        ),
-        el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
-          el('button', {
-            class: 'btn btn-quiet btn-sm',
-            type: 'button',
-            disabled: !vocabList.length,
-            onclick: (e) => this.collectVocab([], e.currentTarget),
-          }, uncollectedUnknown.length
-            ? `+ 一键收录本篇 ${uncollectedUnknown.length} 个超纲词至第 98 课`
-            : `超纲生词已全部收录 (${unknownCount}) ✓`),
-        ),
-      ),
-      el('div', { class: 'article-gauntlet-bar', style: 'margin-top:12px' },
+    const fontGroup = el('div', { class: 'article-ctrl-group', role: 'group', 'aria-label': '阅读排版控制' },
+      el('button', {
+        type: 'button',
+        class: 'article-ctrl-btn',
+        title: '缩小字号',
+        onclick: () => {
+          prefs.fontScale = Math.max(0.85, Math.round((prefs.fontScale - 0.05) * 100) / 100);
+          saveFontScale(prefs.fontScale);
+          this.applyReaderPrefsToDom();
+        },
+      }, 'A-'),
+      fontReadout,
+      el('button', {
+        type: 'button',
+        class: 'article-ctrl-btn',
+        title: '放大字号',
+        onclick: () => {
+          prefs.fontScale = Math.min(1.25, Math.round((prefs.fontScale + 0.05) * 100) / 100);
+          saveFontScale(prefs.fontScale);
+          this.applyReaderPrefsToDom();
+        },
+      }, 'A+'),
+      highlightBtn,
+      inlineZhBtn,
+      blurBtn,
+    );
+
+    const collectBtn = el('button', {
+      class: 'btn btn-quiet btn-sm',
+      type: 'button',
+      disabled: !vocabList.length,
+      onclick: (e) => this.collectVocab([], e.currentTarget),
+    });
+
+    const displayTitle = art.lesson_no
+      ? String(art.title || '').replace(new RegExp(`^第\\s*${art.lesson_no}\\s*课\\s*[·:：\\-]?\\s*`), '').trim() || art.title
+      : art.title;
+
+    const toolbar = el('div', { class: 'article-toolbar' },
+      el('div', { class: 'article-toolbar-left' },
         el('button', {
-          class: 'btn btn-primary',
+          class: 'btn btn-quiet btn-sm',
+          type: 'button',
+          onclick: () => this.loadList(),
+        }, '← 课文列表'),
+        el('span', { class: 'badge badge-l1' }, art.lesson_no ? `第 ${art.lesson_no} 课` : '自由文章'),
+        el('span', { class: 'article-title-inline' }, displayTitle),
+      ),
+      el('div', { class: 'article-toolbar-right' },
+        fontGroup,
+        collectBtn,
+        el('button', {
+          class: 'btn btn-primary btn-sm',
           type: 'button',
           onclick: (e) => this.startQuiz(1, { sequence: true, triggerBtn: e.currentTarget }),
-        }, el('span', { html: icon('play', 15) }), '顺序三关闯关'),
+        }, el('span', { html: icon('play', 14) }), '三关闯关'),
         ...[1, 2, 3].map((stageNum) => el('button', {
           type: 'button',
-          class: `btn ${st[`stage${stageNum}_cleared`] ? 'btn-ok' : 'btn-quiet'}`,
+          class: `btn btn-sm ${st[`stage${stageNum}_cleared`] ? 'btn-ok' : 'btn-quiet'}`,
           onclick: (e) => this.startQuiz(stageNum, { sequence: false, triggerBtn: e.currentTarget }),
         }, `${STAGE_META[stageNum].short}${st[`stage${stageNum}_cleared`] ? ' ✓' : ''}`)),
       ),
     );
 
-    // 左栏：原文分段高亮
-    const textChildren = [];
-    let lastSection = null;
+    // 按小节分组生成自然文章排版 DOM
+    const sentEls = new Map();
+    const sectionsOrder = [];
+    const bySection = new Map();
     for (const s of sentences) {
-      if (s.section && s.section !== lastSection) {
-        lastSection = s.section;
-        textChildren.push(el('div', { class: 'article-section-title' }, s.section));
+      const secTitle = String(s.section || '');
+      if (!bySection.has(secTitle)) {
+        bySection.set(secTitle, []);
+        sectionsOrder.push(secTitle);
       }
-      const isKey = Boolean(s.is_key_sentence || pinnedSet.has(Number(s.index)));
-      const isSelected = Number(s.index) === Number(selectedIdx);
-      textChildren.push(el('button', {
-        type: 'button',
-        class: `article-sent-btn ${isSelected ? 'active' : ''} ${isKey ? 'key' : ''}`,
-        onclick: () => {
-          this.cache.selectedIndex = Number(s.index);
-          this.renderReader();
-        },
-      },
-      el('span', { class: 'article-sent-no' }, String(s.index)),
-      el('span', { class: 'article-sent-fr', lang: 'fr' }, ...renderHighlightedSentence(s.fr, s.vocab || [])),
-      isKey ? el('span', { class: 'article-key-star', title: '重点生句' }, '★') : null,
-      ));
+      bySection.get(secTitle).push(s);
     }
-    const leftPane = el('div', { class: 'card article-text-pane' },
-      el('div', { class: 'row-between', style: 'margin-bottom:10px' },
-        el('div', { class: 'eyebrow' }, `法语原文（共 ${sentences.length} 句 · ↑/↓ 键盘切换）`),
-        el('span', { class: 'tiny muted' }, '底纹标出超纲生词 · ★ 重点生句'),
-      ),
-      el('div', { class: 'article-sent-list' }, ...textChildren),
-    );
 
-    // 右栏：当前句逐句精讲
-    const isCurrentPinned = pinnedSet.has(Number(currentSentence.index));
-    const isCurrentKey = Boolean(currentSentence.is_key_sentence || isCurrentPinned);
-    const vocabByLemma = new Map(vocabList.map((v) => [String(v.lemma || v.surface).toLowerCase(), v]));
-
-    const rightPane = el('div', { class: 'card article-inspector-pane' },
-      el('div', { class: 'row-between', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
-        el('div', { class: 'row', style: 'gap:8px;align-items:center' },
-          el('span', { class: 'badge badge-l1' }, `第 ${currentSentence.index} / ${sentences.length} 句`),
-          currentSentence.section ? el('span', { class: 'tiny muted' }, currentSentence.section) : null,
-        ),
-        el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
-          el('button', {
-            type: 'button',
-            class: 'btn btn-quiet btn-sm',
-            disabled: currentSentence.index <= 1,
-            onclick: () => { this.cache.selectedIndex = Math.max(1, currentSentence.index - 1); this.renderReader(); },
-          }, '上一句'),
-          el('button', {
-            type: 'button',
-            class: 'btn btn-quiet btn-sm',
-            disabled: currentSentence.index >= sentences.length,
-            onclick: () => { this.cache.selectedIndex = Math.min(sentences.length, currentSentence.index + 1); this.renderReader(); },
-          }, '下一句'),
-        ),
-      ),
-      el('div', { class: 'article-focus-fr', lang: 'fr', style: 'margin-top:12px' },
-        ...renderHighlightedSentence(currentSentence.fr, currentSentence.vocab || []),
-      ),
-      el('div', { class: 'article-focus-zh', style: 'margin-top:8px' }, currentSentence.zh),
-      el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:12px' },
-        el('button', {
-          type: 'button',
-          class: 'btn btn-primary btn-sm',
-          onclick: () => playBilingualAudio({
-            text: currentSentence.fr,
-            lang: 'fr',
-            voice: getVoice(this.ctx),
-            rate: getSavedRate(this.ctx),
-            scope: 'sentence',
+    const sectionNodes = sectionsOrder.map((secTitle) => {
+      const secSentences = bySection.get(secTitle);
+      const paras = groupSectionSentences(secSentences);
+      const paraNodes = paras.map((para) => {
+        const inlineChildren = [];
+        para.sentences.forEach((s, idx) => {
+          if (idx > 0) inlineChildren.push(document.createTextNode(' '));
+          const isKey = Boolean(s.is_key_sentence || pinnedSet.has(Number(s.index)));
+          const sentSpan = el('span', {
+            class: `article-sent ${Number(s.index) === selectedIdx ? 'is-active' : ''}`,
+            tabindex: '0',
+            role: 'button',
+            dataset: { sentIdx: String(s.index) },
+            onclick: () => this.selectSentence(Number(s.index), { scroll: false }),
+            onkeydown: (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                this.selectSentence(Number(s.index), { scroll: false });
+              }
+            },
+          },
+          ...renderInlineSentenceTokens(s.fr, s.vocab || [], {
+            onVocabClick: (lemma) => this.selectSentence(Number(s.index), { scroll: false, focusLemma: lemma }),
           }),
-        }, el('span', { html: icon('volume', 15) }), '按需朗读本句'),
-        el('button', {
-          type: 'button',
-          class: `btn btn-sm ${isCurrentPinned ? 'btn-ok' : 'btn-quiet'}`,
-          onclick: () => this.togglePinSentence(Number(currentSentence.index)),
-        }, isCurrentPinned ? '★ 已手动标为重点句（点击取消）' : '☆ 标为第 3 关重点句'),
-      ),
-      isCurrentKey && currentSentence.key_reason_zh
-        ? el('div', { class: 'alert-box ok', style: 'margin-top:12px;padding:10px 12px' },
-          el('strong', {}, '重点生句亮点：'),
-          el('span', {}, currentSentence.key_reason_zh),
-        )
-        : null,
-      el('div', { class: 'article-block', style: 'margin-top:14px' },
-        el('div', { class: 'eyebrow' }, '生词与搭配'),
-        (currentSentence.vocab && currentSentence.vocab.length)
-          ? el('div', { class: 'article-vocab-items', style: 'margin-top:8px' },
-            ...currentSentence.vocab.map((v) => {
-              const master = vocabByLemma.get(String(v.lemma || v.surface).toLowerCase());
-              const isCollected = Boolean(master?.collected);
-              return el('div', { class: 'article-vocab-row' },
-                el('div', { class: 'row-between', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
-                  el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' },
-                    el('span', { class: `badge ${v.is_unknown !== false ? 'badge-l3' : ''}` }, v.is_unknown !== false ? '超纲' : '搭配'),
-                    el('strong', { lang: 'fr' }, master?.answer_display || v.surface),
-                    v.pos ? el('span', { class: 'tiny muted' }, v.pos) : null,
-                    el('span', {}, `— ${v.meaning_zh}`),
-                  ),
-                  el('div', { class: 'row', style: 'gap:6px' },
-                    el('button', {
-                      type: 'button',
-                      class: 'btn btn-quiet btn-sm',
-                      title: '发音',
-                      onclick: () => playBilingualAudio({
-                        text: master?.answer_display || v.surface,
-                        lang: 'fr',
-                        voice: getVoice(this.ctx),
-                        rate: getSavedRate(this.ctx),
-                        scope: 'word',
-                      }),
-                    }, el('span', { html: icon('volume', 14) })),
-                    master
-                      ? el('button', {
-                        type: 'button',
-                        class: `btn btn-sm ${isCollected ? 'btn-ok' : 'btn-quiet'}`,
-                        disabled: isCollected,
-                        onclick: (e) => this.collectVocab([master.id], e.currentTarget),
-                      }, isCollected ? '已入第98课 ✓' : '+ 收录98课')
-                      : null,
-                  ),
-                ),
-                v.note_zh ? el('div', { class: 'tiny muted', style: 'margin-top:4px' }, v.note_zh) : null,
-              );
-            }))
-          : el('p', { class: 'muted tiny', style: 'margin-top:6px' }, '本句词汇均已在你此前已学课次词表中覆盖。'),
-      ),
-      el('div', { class: 'article-block', style: 'margin-top:14px' },
-        el('div', { class: 'eyebrow' }, '语法与表达难点'),
-        (currentSentence.grammar_points && currentSentence.grammar_points.length)
-          ? el('div', { class: 'article-grammar-items', style: 'margin-top:8px' },
-            ...currentSentence.grammar_points.map((g) => el('div', { class: 'article-grammar-card' },
-              el('strong', {}, g.title),
-              g.span ? el('div', { class: 'tiny', lang: 'fr', style: 'color:var(--accent);margin:3px 0' }, g.span) : null,
-              el('p', { class: 'tiny', style: 'line-height:1.6;margin:0' }, g.explanation_zh),
-            )))
-          : el('p', { class: 'muted tiny', style: 'margin-top:6px' }, '本句为常规基础陈述或交际用语，无额外复杂难点。'),
-      ),
-    );
+          isKey ? el('span', { class: 'article-key-dot', title: '重点生句' }, '★') : null,
+          );
+          sentEls.set(Number(s.index), sentSpan);
+          inlineChildren.push(sentSpan);
+        });
 
-    const vocabSummary = el('details', { class: 'card card-tight' },
+        const zhSummary = para.sentences.map((s) => s.zh).filter(Boolean).join(' ');
+        return el('div', { class: para.isDialogue ? 'article-dialogue-turn' : 'article-prose-p' },
+          el('p', { style: 'margin:0', lang: 'fr' }, ...inlineChildren),
+          zhSummary
+            ? el('p', {
+              class: 'article-inline-zh article-zh-reveal',
+              onclick: (e) => e.currentTarget.classList.toggle('is-unblurred'),
+            }, zhSummary)
+            : null,
+        );
+      });
+
+      return el('section', { class: 'article-prose-section' },
+        secTitle ? el('h2', { class: 'article-section-title' }, secTitle) : null,
+        ...paraNodes,
+      );
+    });
+
+    const sheetMeta = el('div', { class: 'article-sheet-meta' },
+      analysis.summary_zh ? `${analysis.summary_zh} · ` : '',
+      `共 ${sentences.length} 句（悬停预览，点击任意句或按 ↑/↓ 查看逐句精讲 · R 朗读 · S 星标重点句）`,
+    );
+    const leftSheet = el('article', { class: 'article-sheet' }, sheetMeta, ...sectionNodes);
+    const inspectorBody = el('div', { class: 'article-inspector-body' });
+    const rightInspector = el('aside', { class: 'article-inspector', 'aria-label': '逐句精讲面板' }, inspectorBody);
+    const workspace = el('div', { class: 'article-workspace' }, leftSheet, rightInspector);
+
+    const drawerGrid = el('div', { class: 'drill-catalog-grid', style: 'margin-top:12px' });
+    const vocabDrawer = el('details', { class: 'card card-tight article-vocab-drawer' },
       el('summary', { class: 'drill-summary-toggle' }, `查看本篇完整生词与搭配汇总（共 ${vocabList.length} 条）`),
-      el('div', { class: 'drill-catalog-grid', style: 'margin-top:12px' },
-        ...vocabList.map((v) => el('div', { class: `drill-catalog-row ${v.collected ? 'cleared' : ''}` },
-          el('div', {},
-            el('span', { class: 'drill-fr-word', lang: 'fr' }, v.answer_display || v.surface),
-            el('span', { class: 'muted tiny', style: 'margin-left:8px' }, v.meaning_zh),
-            v.collected ? el('span', { class: 'badge badge-ok', style: 'margin-left:8px' }, '已入第98课') : null,
-          ),
-          el('div', { class: 'muted tiny' }, `第 ${(v.sentence_indices || []).join(', ')} 句 · ${v.pos || ''}`),
-        ))),
+      drawerGrid,
     );
 
-    this.container.replaceChildren(el('div', { class: 'page' },
-      this.backBar('← 返回文章列表', () => this.loadList()),
-      topBar,
-      el('div', { class: 'article-reader-grid' }, leftPane, rightPane),
-      vocabSummary,
-    ));
+    const root = el('div', { class: 'page page-wide' },
+      toolbar,
+      workspace,
+      vocabDrawer,
+    );
+
+    this.readerRefs = {
+      articleId: art.id,
+      root,
+      workspace,
+      leftSheet,
+      sentEls,
+      inspectorBody,
+      collectBtn,
+      fontReadout,
+      highlightBtn,
+      inlineZhBtn,
+      blurBtn,
+      drawerGrid,
+    };
+
+    this.applyReaderPrefsToDom();
+    this.updateToolbarCollectState();
+    this.updateVocabDrawer();
+    this.container.replaceChildren(root);
+    this.renderInspector(selectedIdx);
   }
 
   /* ------------------------------ 4. 三关闯关界面 ------------------------------ */
 
   renderQuiz() {
+    this.readerRefs = null;
     const quiz = this.cache.quiz;
     const q = quiz?.question;
     if (!quiz || !q) return this.renderReader();
@@ -947,7 +1301,7 @@ export class ArticlesView {
           el('span', { class: 'tiny muted' }, quiz.articleTitle),
         ),
         el('div', { class: 'row', style: 'gap:10px;align-items:center' },
-          el('strong', { class: 'tiny' }, `待过关 ${quiz.remainingItems} / ${quiz.totalItems}（错题自动循环重刷）`),
+          el('strong', { class: 'tiny mono' }, `待过关 ${quiz.remainingItems} / ${quiz.totalItems}`),
           el('button', {
             type: 'button',
             class: 'btn btn-quiet btn-sm',
@@ -1003,7 +1357,7 @@ export class ArticlesView {
       promptNode = el('div', {},
         el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
           el('span', { class: 'badge' }, q.rule_hint),
-          el('span', { class: 'badge badge-l1' }, `第 ${q.sentence_index} 句`),
+          el('span', { class: 'badge badge-l1 mono' }, `第 ${q.sentence_index} 句`),
         ),
         el('div', { class: 'article-cloze-sentence', lang: 'fr', style: 'margin-top:14px' }, q.prompt_fr),
         el('div', { class: 'muted', style: 'margin-top:8px' }, `中文语境：${q.sentence_zh}`),
@@ -1022,7 +1376,7 @@ export class ArticlesView {
       promptNode = el('div', {},
         el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
           el('span', { class: 'badge' }, q.rule_hint),
-          el('span', { class: 'badge badge-l1' }, `第 ${q.sentence_index} 句`),
+          el('span', { class: 'badge badge-l1 mono' }, `第 ${q.sentence_index} 句`),
         ),
         el('div', { class: 'article-quiz-prompt', style: 'margin-top:14px' }, q.sentence_zh),
         q.key_reason_zh ? el('div', { class: 'tiny muted', style: 'margin-top:4px' }, `考查要点：${q.key_reason_zh}`) : null,
@@ -1127,7 +1481,7 @@ export class ArticlesView {
       feedbackNode,
     );
 
-    this.container.replaceChildren(el('div', { class: 'page' },
+    this.container.replaceChildren(el('div', { class: 'page stack' },
       this.backBar('← 返回精读工作台', () => {
         stopActiveAudio();
         this.cache.phase = 'reader';
@@ -1145,6 +1499,7 @@ export class ArticlesView {
   }
 
   renderQuizSummary() {
+    this.readerRefs = null;
     const summary = this.cache.quiz?.summary;
     if (!summary) return this.renderReader();
     const wrongItems = summary.wrong_items || [];
@@ -1192,7 +1547,7 @@ export class ArticlesView {
 
     const wrongCard = wrongItems.length
       ? el('div', { class: 'card card-tight' },
-        el('div', { class: 'eyebrow' }, `本关曾出错清单（已全部刷对清零）`),
+        el('div', { class: 'eyebrow' }, '本关曾出错清单（已全部刷对清零）'),
         el('div', { class: 'drill-catalog-grid', style: 'margin-top:10px' },
           ...wrongItems.map((w) => el('div', { class: 'drill-catalog-row' },
             el('div', {},
@@ -1203,7 +1558,7 @@ export class ArticlesView {
           ))))
       : null;
 
-    this.container.replaceChildren(el('div', { class: 'page' },
+    this.container.replaceChildren(el('div', { class: 'page stack' },
       this.backBar('← 返回课文精读', () => {
         this.cache.phase = 'reader';
         this.renderReader();

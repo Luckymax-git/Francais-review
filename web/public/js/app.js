@@ -166,6 +166,7 @@ async function renderRoute() {
   currentView = view;
   try {
     await view.mount(main);
+    if (changed) main.firstElementChild?.classList.add('page-enter');
   } catch (error) {
     debug?.log('ERROR', 'frontend.view.error', { message: error.message, route }, 'frontend');
     main.replaceChildren(el('div', { class: 'error-box', role: 'alert' },
