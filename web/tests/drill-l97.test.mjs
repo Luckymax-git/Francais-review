@@ -11,6 +11,7 @@ import {
 } from '../server/db.mjs';
 import { resolveWordEligibility } from '../server/eligibility.mjs';
 import { createDrillService, gradeDrillAnswer, gradeDrillChineseAnswer } from '../server/drill.mjs';
+import { chineseToPinyinVariants, findUnmappedCjkChars } from '../server/pinyin.mjs';
 import { createTtsService } from '../server/tts.mjs';
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -147,11 +148,20 @@ test('四类判分规则精确校验：衣物冠词、颜色阴阳性、花纹�
   assert.equal(gradeDrillChineseAnswer(byOrder.get(81), '划算').correct, true);
 });
 
-test('两阶段速背状态机：一阶段听法语对2次升级，二阶段严格单语且支持全部过关与连对20通关', () => {
+test('两阶段速背状态机：一阶段对2次升级，二阶段须双方向均对且连对5题方通关，错题重置双方向', () => {
   withTempEnv(({ db, content }) => {
-    const drill = createDrillService({ db, content, rng: () => 0.35 });
+    let tick = 0;
+    const drill = createDrillService({
+      db,
+      content,
+      rng: () => {
+        tick = (tick + 1) % 13;
+        return tick / 13;
+      },
+    });
     const start = drill.startSession({ category: '花纹材质和尺寸感觉', count: 10 });
     assert.equal(start.words.length, 10);
+    assert.equal(start.target_streak, 5);
 
     const byId = new Map(content.lesson97Seed.items.map((it) => [
       `l97-${String(it.order).padStart(3, '0')}`,
@@ -161,9 +171,10 @@ test('两阶段速背状态机：一阶段听法语对2次升级，二阶段严�
     let guard = 0;
     let sawStage2Zh = false;
     let sawStage2Fr = false;
-    let triggeredStage2WrongReset = false;
+    let sawStreak5BeforeAllCleared = false;
+    let triggeredPartialWrongReset = false;
 
-    while (guard < 200) {
+    while (guard < 300) {
       guard += 1;
       const next = drill.nextQuestion(start.session_id);
       if (next.done) break;
@@ -174,27 +185,37 @@ test('两阶段速背状态机：一阶段听法语对2次升级，二阶段严�
         assert.equal(q.prompt_lang, 'fr', '第 1 阶段必须仅播法语');
         assert.equal(q.answer_lang, 'fr', '第 1 阶段必须默写法语');
         assert.equal(q.audio_text, item.fr_speech);
-      } else if (q.prompt_lang === 'zh') {
-        sawStage2Zh = true;
-        assert.equal(q.answer_lang, 'fr', '二阶段听中文时必须默写法语');
-        assert.equal(q.audio_text, item.zh_speech);
       } else {
-        sawStage2Fr = true;
-        assert.equal(q.answer_lang, 'zh', '二阶段听法语时必须默写中文');
-        assert.equal(q.audio_text, item.fr_speech);
+        if (q.stage2_fr_ok && !q.stage2_zh_ok) {
+          assert.equal(q.answer_lang, 'zh', '中译法已过、法译中未过时必须定向出法译中');
+        } else if (!q.stage2_fr_ok && q.stage2_zh_ok) {
+          assert.equal(q.answer_lang, 'fr', '法译中已过、中译法未过时必须定向出中译法');
+        }
+        if (q.prompt_lang === 'zh') {
+          sawStage2Zh = true;
+          assert.equal(q.answer_lang, 'fr', '二阶段听中文时必须默写法语');
+          assert.equal(q.audio_text, item.zh_speech);
+        } else {
+          sawStage2Fr = true;
+          assert.equal(q.answer_lang, 'zh', '二阶段听法语时必须默写中文');
+          assert.equal(q.audio_text, item.fr_speech);
+        }
       }
 
-      // 故意在二阶段制造一次错误以验证连对清零
-      const shouldFailOnce = q.stage === 2 && !triggeredStage2WrongReset && next.progress.stage2_streak >= 2;
-      if (shouldFailOnce) {
-        triggeredStage2WrongReset = true;
+      // 若该词在二阶段仅通过了其中一个方向，故意答错一次：必须将双方向都重置且连对归零
+      const hasExactlyOneDir = q.stage === 2 && (Boolean(q.stage2_fr_ok) !== Boolean(q.stage2_zh_ok));
+      if (hasExactlyOneDir && !triggeredPartialWrongReset) {
+        triggeredPartialWrongReset = true;
         const wrongRes = drill.submitAnswer(start.session_id, {
           questionId: q.question_id,
           answer: q.answer_lang === 'zh' ? '错误意思' : 'reponse_fausse',
         });
         assert.equal(wrongRes.correct, false);
         assert.equal(wrongRes.progress.stage2_streak, 0);
+        assert.equal(wrongRes.stage2_fr_ok, false, '答错后中译法方向必须重置');
+        assert.equal(wrongRes.stage2_zh_ok, false, '答错后法译中方向必须重置');
         assert.equal(wrongRes.stage2_cleared, false);
+        assert.equal(wrongRes.done, false);
         continue;
       }
 
@@ -206,13 +227,22 @@ test('两阶段速背状态机：一阶段听法语对2次升级，二阶段严�
         answer,
       });
       assert.equal(okRes.correct, true);
+      if (okRes.progress.stage2_streak >= 5 && !okRes.progress.all_stage2_cleared) {
+        sawStreak5BeforeAllCleared = true;
+        assert.equal(okRes.done, false, '连对满5但全批未双方向通关时绝不可提前结束');
+      }
       if (okRes.done) {
-        assert.ok(['all_cleared', 'streak_20'].includes(okRes.finish_reason));
+        assert.equal(okRes.finish_reason, 'all_cleared_streak_5');
+        assert.equal(okRes.progress.all_stage2_cleared, true);
+        assert.ok(okRes.progress.stage2_streak >= 5);
+        assert.ok(okRes.summary.words.every((w) => w.stage2_fr_ok && w.stage2_zh_ok && w.stage2_cleared));
         break;
       }
     }
 
-    assert.ok(sawStage2Zh || sawStage2Fr, '应进入二阶段');
+    assert.ok(sawStage2Zh && sawStage2Fr, '二阶段必须经过双方向出题');
+    assert.ok(triggeredPartialWrongReset, '应验证半过关单词答错后重置双方向');
+    assert.ok(sawStreak5BeforeAllCleared, '应验证连对满5但未全批过关时不结束');
     const catalogAfter = drill.catalog();
     const catStats = catalogAfter.categories.find((c) => c.name === '花纹材质和尺寸感觉');
     assert.equal(catStats.cleared, 10);
@@ -223,43 +253,43 @@ test('两阶段速背状态机：一阶段听法语对2次升级，二阶段严�
   });
 });
 
-test('二阶段连对 20 题即可提前触发通关（streak_20）', () => {
+test('全批二阶段双方向已过关但连对不足5题时须继续作答直至连对满5题', () => {
   withTempEnv(({ db, content }) => {
-    let toggle = 0;
-    const drill = createDrillService({
-      db,
-      content,
-      rng: () => {
-        toggle = (toggle + 1) % 7;
-        return toggle / 7;
-      },
+    const drill = createDrillService({ db, content, rng: () => 0.1 });
+    // 2 个词在二阶段双方向全部各对 1 次刚好只有 4 题，必须再连对第 5 题才能通关
+    const start = drill.startSession({
+      lessonId: 98,
+      wordIds: ['l98-home-014', 'l98-home-018'],
     });
-    const start = drill.startSession({ category: '颜色', count: 15 });
-    assert.equal(start.words.length, 15);
-    const byId = new Map(content.lesson97Seed.items.map((it) => [
-      `l97-${String(it.order).padStart(3, '0')}`,
-      it,
-    ]));
+    assert.equal(start.words.length, 2);
 
+    let sawAllClearedWaitingStreak = false;
     let finishReason = null;
-    for (let i = 0; i < 120; i += 1) {
+    for (let i = 0; i < 40; i += 1) {
       const next = drill.nextQuestion(start.session_id);
       if (next.done) break;
-      const item = byId.get(next.question.word_id);
-      const answer = next.question.answer_lang === 'zh'
-        ? item.sense_zh
-        : item.answer_display;
+      const q = next.question;
+      const answer = q.answer_lang === 'zh'
+        ? (q.word_id === 'l98-home-014' ? 'yilou' : 'zaiyiceng')
+        : (q.word_id === 'l98-home-014' ? 'un rez-de-chaussée' : 'au rez-de-chaussée');
       const res = drill.submitAnswer(start.session_id, {
-        questionId: next.question.question_id,
+        questionId: q.question_id,
         answer,
       });
       assert.equal(res.correct, true);
+      if (res.progress.all_stage2_cleared && res.progress.stage2_streak < 5) {
+        sawAllClearedWaitingStreak = true;
+        assert.equal(res.done, false, '双方向已过关但连对不足5题时不可提前结束');
+      }
       if (res.done) {
         finishReason = res.finish_reason;
+        assert.equal(res.progress.stage2_streak, 5);
+        assert.equal(res.progress.all_stage2_cleared, true);
         break;
       }
     }
-    assert.ok(['streak_20', 'all_cleared'].includes(finishReason));
+    assert.ok(sawAllClearedWaitingStreak, '2词批次应触发「全批已双方向过关但等待连对满5题」状态');
+    assert.equal(finishReason, 'all_cleared_streak_5');
   });
 });
 
@@ -399,5 +429,78 @@ test('合并第 97/98 课为统一第 98 课：只保留 31 个小分类（共 4
     db.prepare('INSERT INTO drill_cleared (word_id, cleared_count, last_cleared_at) VALUES (?, 1, ?)').run('supp-n98-001', '2026-12-10T00:00:00Z');
     const afterResetVeg = drill.resetProgress({ lessonId: 98, category: '蔬菜' });
     assert.equal(afterResetVeg.cleared_total, 2, '重置「蔬菜」仅清除蔬菜小分类，不得影响衣物与家具进度');
+  });
+});
+
+test('un rez-de-chaussée 中文精简及全库 409 词无声调全拼判分校验', () => {
+  withTempEnv(({ db, content }) => {
+    const drill = createDrillService({ db, content, rng: () => 0.25 });
+    const cat98 = drill.catalog({ lessonId: 98 });
+    assert.equal(cat98.items.length, 409);
+
+    const homeById = new Map((content.lesson98HousingSeed?.items || []).map((it) => [
+      `l98-home-${String(it.order).padStart(3, '0')}`,
+      it,
+    ]));
+    const rdc = homeById.get('l98-home-014');
+    const auRdc = homeById.get('l98-home-018');
+    assert.equal(rdc.sense_zh, '一楼');
+    assert.equal(auRdc.sense_zh, '在一楼');
+    for (const ans of ['一楼', '一层', '地面层', '底层', '底楼', 'yilou', 'yiceng', '1lou', '1ceng', 'dimianceng', 'diceng']) {
+      assert.equal(gradeDrillChineseAnswer(rdc, ans).correct, true, `un rez-de-chaussée 应接受 ${ans}`);
+    }
+    for (const ans of ['在一楼', '一楼', '在一层', '一层', '地面层', 'zaiyilou', 'zai1lou', 'zaiyiceng', '1ceng', 'dimianceng']) {
+      assert.equal(gradeDrillChineseAnswer(auRdc, ans).correct, true, `au rez-de-chaussée 应接受 ${ans}`);
+    }
+
+    // 检查全库 409 词无遗漏汉字，且每个词条的主中文全拼都能通过判分
+    const byId = new Map(cat98.items.map((it) => [it.word_id, it]));
+    const allTexts = [];
+    for (const it of content.lesson97Seed.items) allTexts.push(it.sense_zh, it.zh_speech, ...(it.zh_synonyms || []));
+    for (const it of content.lesson98HousingSeed.items) allTexts.push(it.sense_zh, it.zh_speech, ...(it.zh_synonyms || []));
+    for (const it of content.supplementaryNounsSeed.items) allTexts.push(it.sense_zh);
+    assert.deepEqual(findUnmappedCjkChars(allTexts.join('')), []);
+
+    for (const it of cat98.items) {
+      const variants = chineseToPinyinVariants(it.sense_zh);
+      assert.ok(variants.length > 0, `${it.word_id} (${it.sense_zh}) 应生成至少 1 个全拼候选`);
+      assert.equal(gradeDrillChineseAnswer(it, variants[0]).correct, true, `${it.word_id} (${it.sense_zh}) -> ${variants[0]}`);
+    }
+
+    // 多音字、v/u、数字、中英混排、去的及拒绝首字母简拼边界校验
+    assert.equal(gradeDrillChineseAnswer(byId.get('l98-home-035'), 'shafa').correct, true);
+    assert.equal(gradeDrillChineseAnswer(byId.get('l98-home-035'), 'sha fa').correct, true);
+    assert.equal(gradeDrillChineseAnswer(byId.get('l98-home-035'), 'sf').correct, false, '不接受首字母简拼');
+    assert.equal(gradeDrillChineseAnswer(rdc, 'yl').correct, false, '不接受首字母简拼');
+
+    const vert = byId.get('l97-031');
+    assert.equal(gradeDrillChineseAnswer(vert, 'lvse').correct, true);
+    assert.equal(gradeDrillChineseAnswer(vert, 'luse').correct, true);
+    assert.equal(gradeDrillChineseAnswer(vert, 'lv').correct, true);
+
+    const blanc = byId.get('l97-028');
+    assert.equal(gradeDrillChineseAnswer(blanc, 'baisede').correct, true);
+    assert.equal(gradeDrillChineseAnswer(blanc, 'bs').correct, false);
+    assert.equal(gradeDrillChineseAnswer(blanc, 'heise').correct, false);
+
+    assert.equal(gradeDrillChineseAnswer(byId.get('l97-002'), 'nvshi chenshan').correct, true);
+    assert.equal(gradeDrillChineseAnswer(byId.get('l97-002'), 'nushichenshan').correct, true);
+    assert.equal(gradeDrillChineseAnswer(byId.get('l97-003'), 'txu').correct, true);
+    assert.equal(gradeDrillChineseAnswer(byId.get('l97-003'), 't xu').correct, true);
+    assert.equal(gradeDrillChineseAnswer(byId.get('l97-057'), 'zangqing').correct, true);
+    assert.equal(gradeDrillChineseAnswer(byId.get('l97-081'), 'pianyi').correct, true);
+    assert.equal(gradeDrillChineseAnswer(byId.get('l98-home-056'), 'zaizuobian').correct, true);
+    assert.equal(gradeDrillChineseAnswer(byId.get('l98-home-056'), 'zai zuo bian').correct, true);
+
+    const findWord = (substr) => cat98.items.find((it) => it.sense_zh.includes(substr) || it.answer_display.includes(substr));
+    assert.equal(gradeDrillChineseAnswer(findWord('咖啡'), 'kafei').correct, true);
+    assert.equal(gradeDrillChineseAnswer(findWord('咖喱'), 'gali').correct, true);
+    assert.equal(gradeDrillChineseAnswer(findWord('胡萝卜'), 'huluobo').correct, true);
+    assert.equal(gradeDrillChineseAnswer(homeById.get('l98-home-012'), 'dinglouchucangshi').correct, true);
+    assert.equal(gradeDrillChineseAnswer(findWord('薄荷'), 'bohe').correct, true);
+    assert.equal(gradeDrillChineseAnswer(findWord('蛤蜊'), 'geli').correct, true);
+    assert.equal(gradeDrillChineseAnswer(findWord('蛤蜊'), 'hali').correct, true);
+    assert.equal(gradeDrillChineseAnswer(findWord('抹布'), 'mobu').correct, true);
+    assert.equal(gradeDrillChineseAnswer(findWord('抹布'), 'mabu').correct, true);
   });
 });

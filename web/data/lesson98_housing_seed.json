@@ -245,12 +245,12 @@
       "h_aspire": false,
       "answer_display": "un rez-de-chaussée",
       "fr_speech": "un rez-de-chaussée",
-      "zh_speech": "一楼，地面层",
-      "sense_zh": "一楼（地面层）",
-      "zh_synonyms": ["一楼", "地面层", "底层", "一楼地面层"],
+      "zh_speech": "一楼",
+      "sense_zh": "一楼",
+      "zh_synonyms": ["一楼", "一层", "地面层", "底层", "底楼", "一楼地面层"],
       "grading_rule": "noun_article",
       "accepted": ["un rez-de-chaussée", "le rez-de-chaussée"],
-      "note": ""
+      "note": "法国地面层（中国的一楼/一层）"
     },
     {
       "order": 15,
@@ -313,12 +313,12 @@
       "h_aspire": false,
       "answer_display": "au rez-de-chaussée",
       "fr_speech": "au rez-de-chaussée",
-      "zh_speech": "在一楼，地面层",
-      "sense_zh": "在一楼（地面层）",
-      "zh_synonyms": ["在一楼", "一楼", "在地面层", "地面层", "在底层"],
+      "zh_speech": "在一楼",
+      "sense_zh": "在一楼",
+      "zh_synonyms": ["在一楼", "一楼", "在一层", "一层", "在地面层", "地面层", "在底层", "底层", "在底楼", "底楼"],
       "grading_rule": "relaxed_phrase",
       "accepted": ["au rez-de-chaussée"],
-      "note": ""
+      "note": "法国地面层（在一楼/一层）"
     },
     {
       "order": 19,

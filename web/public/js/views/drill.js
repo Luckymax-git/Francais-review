@@ -440,8 +440,8 @@ export class DrillView {
           el('p', { class: 'muted tiny' }, '仅播法语读音默写法语；每个词累计对满 2 次即自动升级。'),
         ),
         el('div', { class: 'drill-step-chip' },
-          el('strong', {}, '2. 第 2 阶段 · 听中默法 / 听法默中'),
-          el('p', { class: 'muted tiny' }, '随机仅播中文默法语，或仅播法语默中文；连对 20 题或全批过关即通关。'),
+          el('strong', {}, '2. 第 2 阶段 · 双方向 + 连对 5 题'),
+          el('p', { class: 'muted tiny' }, '随机听中文默法语或听法语默中文（支持无声调全拼）；每词双方向各对 1 次且二阶段连对满 5 题方通关，错题重置该词双方向。'),
         ),
       ),
     );
@@ -615,7 +615,7 @@ export class DrillView {
     );
 
     const bottomBar = el('div', { class: 'card card-tight row-between', style: 'gap:12px;flex-wrap:wrap;align-items:center' },
-      el('span', { class: 'muted tiny' }, '提示：第一阶段听法语默法语对 2 次即升级；第二阶段随机听中文默法语或听法语默中文，连对 20 题或全批过关即结束。'),
+      el('span', { class: 'muted tiny' }, '提示：第一阶段听法语默法语对 2 次即升级；第二阶段须完成每词中译法与法译中（可输中文或全拼），且二阶段连对满 5 题方可通关。'),
       el('button', {
         class: 'btn btn-primary btn-lg',
         type: 'button',
@@ -623,7 +623,7 @@ export class DrillView {
       }, '开始听写默写 →'),
     );
 
-    const lid = Number(this.cache.lessonId) === 98 ? 98 : 97;
+    const lid = 98;
     const page = el('div', { class: 'page' },
       this.backBar(),
       pageHead({
@@ -642,22 +642,27 @@ export class DrillView {
     const q = this.cache.question;
     const progress = this.cache.progress || {
       total_words: 0, stage1_remaining: 0, stage2_upgraded: 0,
-      stage2_cleared: 0, stage2_streak: 0, target_streak: 20,
+      stage2_cleared: 0, stage2_directions_done: 0, stage2_directions_total: 0,
+      all_stage2_cleared: false, stage2_streak: 0, target_streak: 5,
     };
     const fb = this.cache.feedback;
     if (!q) return this.renderDashboard();
 
     const isZhPrompt = q.voice_lang === 'zh';
     const answerZh = q.answer_lang === 'zh';
+    const dirMarks = `中→法${q.stage2_fr_ok ? '✓' : '○'} · 法→中${q.stage2_zh_ok ? '✓' : '○'}`;
     const stageBadge = q.stage === 1
       ? el('span', { class: 'badge' }, `第 1 阶段 · 听法语默法语（本词已对 ${q.stage1_correct}/2）`)
       : el('span', { class: `badge ${isZhPrompt ? 'badge-l3' : 'badge-ok'}` },
-        answerZh ? '第 2 阶段 · 听法语默中文' : '第 2 阶段 · 听中文默法语');
+        answerZh ? `第 2 阶段 · 听法语默中文（${dirMarks}）` : `第 2 阶段 · 听中文默法语（${dirMarks}）`);
 
     const streakPct = Math.min(100, Math.round((progress.stage2_streak / Math.max(1, progress.target_streak)) * 100));
     const clearedPct = progress.total_words > 0
       ? Math.min(100, Math.round((progress.stage2_cleared / progress.total_words) * 100))
       : 0;
+    const dirsDone = progress.stage2_directions_done ?? 0;
+    const dirsTotal = progress.stage2_directions_total ?? (progress.total_words * 2);
+    const streakNeeded = Math.max(0, (progress.target_streak || 5) - (progress.stage2_streak || 0));
 
     const currentRate = getSavedRate(this.ctx);
     const speedBar = el('div', { class: 'speed-pills', role: 'group', 'aria-label': '朗读语速' },
@@ -702,24 +707,29 @@ export class DrillView {
       el('div', { class: 'drill-dual-bars', style: 'margin-top:12px' },
         el('div', {},
           el('div', { class: 'row-between tiny muted', style: 'margin-bottom:4px' },
-            el('span', {}, '二阶段连续不错'),
+            el('span', {}, '二阶段连续不错（通关必需）'),
             el('strong', {}, `${progress.stage2_streak} / ${progress.target_streak}`),
           ),
           el('div', { class: 'progress-track' }, el('div', { class: 'progress-fill', style: `width:${streakPct}%` })),
         ),
         el('div', {},
           el('div', { class: 'row-between tiny muted', style: 'margin-bottom:4px' },
-            el('span', {}, '全批二阶段通关'),
-            el('strong', {}, `${progress.stage2_cleared} / ${progress.total_words}（一阶段剩 ${progress.stage1_remaining}）`),
+            el('span', {}, '全批二阶段双方向通关'),
+            el('strong', {}, `${progress.stage2_cleared} / ${progress.total_words} 词（方向 ${dirsDone}/${dirsTotal} · 一阶段剩 ${progress.stage1_remaining}）`),
           ),
           el('div', { class: 'progress-track' }, el('div', { class: 'progress-fill drill-fill-ok', style: `width:${clearedPct}%` })),
         ),
       ),
+      progress.all_stage2_cleared && streakNeeded > 0
+        ? el('div', { class: 'tiny', style: 'margin-top:8px' },
+          el('span', { class: 'badge badge-l3' }, `全批双方向已过关，再连续答对 ${streakNeeded} 题即可通关！`),
+        )
+        : null,
     );
 
     const playBtnLabel = isZhPrompt
       ? '播放中文语音 · 请默写法语（按 R 重播）'
-      : (answerZh ? '播放法语读音 · 请默写中文意思（按 R 重播）' : '播放法语读音 · 请默写法语（按 R 重播）');
+      : (answerZh ? '播放法语读音 · 默写中文或全拼（按 R 重播）' : '播放法语读音 · 请默写法语（按 R 重播）');
 
     const playBtn = el('button', {
       id: 'drill-play-btn',
@@ -731,14 +741,14 @@ export class DrillView {
     el('span', {}, playBtnLabel));
 
     const inputAttrs = answerZh
-      ? { lang: 'zh-CN' }
+      ? { autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false' }
       : FRENCH_ATTRS;
 
     const input = el('input', {
       id: 'drill-input',
       type: 'text',
       class: 'text-input drill-answer-input',
-      placeholder: answerZh ? '请在此默写中文意思…' : '请在此默写法语拼写…',
+      placeholder: answerZh ? '输入中文意思或无声调全拼（如 yilou / shafa）…' : '请在此默写法语拼写…',
       disabled: Boolean(fb),
       value: fb ? (fb.user_answer || '') : '',
       ...inputAttrs,
@@ -841,9 +851,7 @@ export class DrillView {
     const summary = this.cache.summary;
     if (!summary) return this.renderDashboard();
 
-    const reasonText = summary.finish_reason === 'streak_20'
-      ? `二阶段连续 ${summary.target_streak} 题不错，达成连胜通关！`
-      : `本组全部 ${summary.total_words} 个词在二阶段无错通关！`;
+    const reasonText = `本组全部 ${summary.total_words} 词双方向通关，且二阶段连续 ${summary.stage2_streak} 题不错！`;
 
     const wrongWords = summary.wrong_words || [];
 
@@ -885,7 +893,7 @@ export class DrillView {
         el('button', {
           class: 'btn btn-quiet',
           type: 'button',
-          onclick: () => this.loadCatalog({ lessonId: this.cache.lessonId || 97 }),
+          onclick: () => this.loadCatalog({ lessonId: this.cache.lessonId || 98 }),
         }, '返回分类首页'),
       ),
     );
@@ -904,7 +912,7 @@ export class DrillView {
         : el('p', { class: 'muted', style: 'margin-top:8px' }, '本组全程零错误，记忆非常扎实！'),
     );
 
-    const lid = Number(summary.lesson_id || this.cache.lessonId || 97);
+    const lid = Number(summary.lesson_id || this.cache.lessonId || 98);
     this.container.replaceChildren(el('div', { class: 'page' },
       this.backBar(),
       pageHead({

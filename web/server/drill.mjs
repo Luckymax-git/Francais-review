@@ -1,13 +1,14 @@
 /**
- * 第 97 课衣物、颜色、花纹材质与尺寸感觉 — 无记忆曲线两阶段速背听写引擎。
+ * 第 98 课统一小分类词汇 — 无记忆曲线两阶段速背听写引擎。
  * 流程：阶段 0（展示 10–15 词 + 后台预生中法音频）
- *    → 阶段 1（听法语默写法语，单次对 2 次即逐词升级）
- *    → 阶段 2（随机仅播中文默法语 或 仅播法语默中文，连对满 20 题或全批均在阶段 2 过关即结束）。
+ *    → 阶段 1（听法语默写法语，累计对 2 次即逐词升级）
+ *    → 阶段 2（随机听中文默法语 或 听法语默中文/无声调全拼；全批每词双方向均过关且二阶段连对满 5 题即通关）。
  */
 import crypto from 'node:crypto';
 import { comparisonKey, nfc, stripAccents, truncate } from './text.mjs';
 import { sameMultiset, shuffle } from './utils.mjs';
 import { nounAcceptedAnswers, elidesNoun } from './nouns.mjs';
+import { isPurePinyinInput, normalizePinyinInput, buildChinesePinyinSet } from './pinyin.mjs';
 import {
   CLOTHING_DRILL_LESSON, SUPPLEMENTARY_NOUNS_LESSON, buildSupplementaryNounFields, withTransaction,
 } from './db.mjs';
@@ -211,18 +212,29 @@ export function gradeDrillChineseAnswer(item, rawInput) {
     fr_speech: item.fr_speech || item.answer_display,
     zh_speech: item.zh_speech || item.sense_zh,
     note: item.note || '',
-    rule_hint: '听法语读音 · 默写中文意思',
+    rule_hint: '听法语读音 · 默写中文（支持无声调全拼）',
     answer_lang: 'zh',
     in_l9: Boolean(item.in_l9),
   };
 
   if (!rawKey) {
-    return { ...baseResult, correct: false, reason: 'empty', message: '请输入中文意思。' };
+    return { ...baseResult, correct: false, reason: 'empty', message: '请输入中文意思或无声调全拼。' };
   }
 
   const accepted = buildChineseAcceptedSet(item);
   if (accepted.has(rawKey)) {
     return { ...baseResult, correct: true, reason: null, message: '' };
+  }
+  if (isPurePinyinInput(raw)) {
+    const pinyinKey = normalizePinyinInput(raw);
+    const acceptedPinyin = buildChinesePinyinSet(accepted);
+    if (
+      pinyinKey
+      && (acceptedPinyin.has(pinyinKey)
+        || (pinyinKey.endsWith('de') && pinyinKey.length > 2 && acceptedPinyin.has(pinyinKey.slice(0, -2))))
+    ) {
+      return { ...baseResult, correct: true, reason: null, message: '' };
+    }
   }
   return {
     ...baseResult,
@@ -526,11 +538,18 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
     const stage1Count = session.words.filter((w) => w.stage === 1).length;
     const stage2Count = session.words.length - stage1Count;
     const stage2ClearedCount = session.words.filter((w) => w.stage === 2 && w.stage2_cleared).length;
+    const stage2DirectionsDone = session.words.reduce(
+      (acc, w) => acc + (w.stage === 2 ? (w.stage2_fr_ok ? 1 : 0) + (w.stage2_zh_ok ? 1 : 0) : 0),
+      0,
+    );
     return {
       total_words: session.words.length,
       stage1_remaining: stage1Count,
       stage2_upgraded: stage2Count,
       stage2_cleared: stage2ClearedCount,
+      stage2_directions_done: stage2DirectionsDone,
+      stage2_directions_total: session.words.length * 2,
+      all_stage2_cleared: session.words.length > 0 && stage2ClearedCount === session.words.length,
       stage2_streak: session.stage2_streak,
       target_streak: session.target_streak,
       total_attempts: session.total_attempts,
@@ -576,6 +595,8 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
         sense_zh: w.item.sense_zh,
         stage: w.stage,
         stage1_correct: w.stage1_correct,
+        stage2_fr_ok: Boolean(w.stage2_fr_ok),
+        stage2_zh_ok: Boolean(w.stage2_zh_ok),
         stage2_cleared: w.stage2_cleared,
         wrongs: w.wrongs,
       })),
@@ -612,6 +633,8 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
       item,
       stage: 1,
       stage1_correct: 0,
+      stage2_fr_ok: false,
+      stage2_zh_ok: false,
       stage2_cleared: false,
       attempts: 0,
       wrongs: 0,
@@ -624,7 +647,7 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
       category: cat,
       started_at: Date.now(),
       updated_at_ms: Date.now(),
-      target_streak: 20,
+      target_streak: 5,
       stage2_streak: 0,
       total_attempts: 0,
       total_correct: 0,
@@ -714,10 +737,16 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
     const w = pickWeightedWord(session);
     let promptLang = 'fr';
     if (w.stage === 2) {
-      let zhProb = 0.5;
-      if (w.last_stage2_lang === 'fr') zhProb = 0.65;
-      else if (w.last_stage2_lang === 'zh') zhProb = 0.35;
-      promptLang = rng() < zhProb ? 'zh' : 'fr';
+      if (!w.stage2_fr_ok && w.stage2_zh_ok) {
+        promptLang = 'zh';
+      } else if (w.stage2_fr_ok && !w.stage2_zh_ok) {
+        promptLang = 'fr';
+      } else {
+        let zhProb = 0.5;
+        if (w.last_stage2_lang === 'fr') zhProb = 0.65;
+        else if (w.last_stage2_lang === 'zh') zhProb = 0.35;
+        promptLang = rng() < zhProb ? 'zh' : 'fr';
+      }
     }
     const answerLang = (w.stage === 2 && promptLang === 'fr') ? 'zh' : 'fr';
 
@@ -730,13 +759,15 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
       sub_group: w.item.sub_group,
       stage: w.stage,
       stage1_correct: w.stage1_correct,
+      stage2_fr_ok: Boolean(w.stage2_fr_ok),
+      stage2_zh_ok: Boolean(w.stage2_zh_ok),
       stage2_cleared: w.stage2_cleared,
       prompt_lang: promptLang,
       answer_lang: answerLang,
       audio_text: promptLang === 'fr' ? w.item.fr_speech : w.item.zh_speech,
       voice_lang: promptLang,
       h_aspire: Boolean(w.item.h_aspire),
-      rule_hint: answerLang === 'zh' ? '听法语读音 · 默写中文意思' : w.item.rule_hint,
+      rule_hint: answerLang === 'zh' ? '听法语读音 · 默写中文（支持无声调全拼）' : w.item.rule_hint,
       grading_rule: w.item.grading_rule,
       in_l9: Boolean(w.item.in_l9),
     };
@@ -812,19 +843,23 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
       if (grade.correct) {
         session.total_correct += 1;
         session.stage2_streak += 1;
-        w.stage2_cleared = true;
+        if (q.answer_lang === 'fr') w.stage2_fr_ok = true;
+        else w.stage2_zh_ok = true;
+        w.stage2_cleared = Boolean(w.stage2_fr_ok && w.stage2_zh_ok);
       } else {
         w.wrongs += 1;
         session.stage2_streak = 0;
+        w.stage2_fr_ok = false;
+        w.stage2_zh_ok = false;
         w.stage2_cleared = false;
       }
     }
 
     const allCleared = session.words.every((item) => item.stage === 2 && item.stage2_cleared);
     const streakReached = session.stage2_streak >= session.target_streak;
-    if (allCleared || streakReached) {
+    if (allCleared && streakReached) {
       session.done = true;
-      session.finish_reason = streakReached ? 'streak_20' : 'all_cleared';
+      session.finish_reason = 'all_cleared_streak_5';
       persistBatchCleared(session);
       logger?.info('drill.complete', {
         module: 'drill',
@@ -846,6 +881,8 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
       stage_before: q.stage,
       stage_after: w.stage,
       stage1_correct: w.stage1_correct,
+      stage2_fr_ok: Boolean(w.stage2_fr_ok),
+      stage2_zh_ok: Boolean(w.stage2_zh_ok),
       stage2_cleared: w.stage2_cleared,
       prompt_lang: q.prompt_lang,
       upgraded,
