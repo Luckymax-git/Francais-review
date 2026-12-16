@@ -857,7 +857,7 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
 
     if (method === 'GET' && pathname === '/api/drill/catalog') {
       if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
-      const lessonId = Number(url.searchParams.get('lesson_id')) || 97;
+      const lessonId = Number(url.searchParams.get('lesson_id')) || 98;
       sendJson(res, 200, drill.catalog({ lessonId }));
       return true;
     }
@@ -866,7 +866,7 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
       if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
       const body = await readJson(req).catch(() => ({}));
       sendJson(res, 200, drill.startSession({
-        lessonId: Number(body.lesson_id) || 97,
+        lessonId: Number(body.lesson_id) || 98,
         category: body.category || 'all',
         count: body.count ?? 12,
         onlyUncleared: body.only_uncleared !== false,
@@ -896,7 +896,7 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
       if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
       const body = await readJson(req).catch(() => ({}));
       sendJson(res, 200, drill.resetProgress({
-        lessonId: Number(body.lesson_id) || 97,
+        lessonId: Number(body.lesson_id) || 98,
         category: body.category || 'all',
       }));
       return true;

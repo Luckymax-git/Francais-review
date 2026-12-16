@@ -17,12 +17,12 @@ export const DICTEE_TOPICS = {
   random: {
     id: 'random',
     label: '全库综合随机',
-    desc: '混合第 1–9 课主课词汇、97 课衣物颜色与 98 课补充名词随机出文',
+    desc: '混合第 1–9 课主课词汇与第 98 课分类词库（住所/家具/衣物/生活名词）随机出文',
   },
   shopping: {
     id: 'shopping',
     label: '购物与穿搭',
-    desc: '侧重第 9 课与第 97 课衣物、颜色、花纹材质及购物表达',
+    desc: '侧重第 9 课与第 98 课衣物、颜色、花纹材质及购物表达',
   },
   food: {
     id: 'food',
@@ -32,7 +32,7 @@ export const DICTEE_TOPICS = {
   daily: {
     id: 'daily',
     label: '日常社交与家庭',
-    desc: '侧重第 1–8 课日常交流、家庭、时间与校园高频词',
+    desc: '侧重第 1–8 课日常交流、家庭校园与第 98 课住所家居高频词',
   },
 };
 
@@ -87,11 +87,16 @@ export function createDicteeService({
       }
     } catch { /* ignore */ }
 
-    // 2. 补充第 97 课与第 98 课种子词形
+    // 2. 补充第 98 课分类速背种子词形（衣物颜色 + 住所家具方位介词 + 生活名词）
     for (const it of content?.lesson97Seed?.items || []) {
       addTokenizedForms(forms, it.lemma);
       addTokenizedForms(forms, it.feminine_form);
       addTokenizedForms(forms, it.plural_form);
+      for (const acc of it.accepted || []) addTokenizedForms(forms, acc);
+    }
+    for (const it of content?.lesson98HousingSeed?.items || []) {
+      addTokenizedForms(forms, it.lemma);
+      addTokenizedForms(forms, it.answer_display);
       for (const acc of it.accepted || []) addTokenizedForms(forms, acc);
     }
     for (const it of content?.supplementaryNounsSeed?.items || []) {
@@ -142,8 +147,15 @@ export function createDicteeService({
     const l97Words = (content?.lesson97Seed?.items || []).map((it) => ({
       lemma: it.answer_display || it.lemma,
       sense_zh: it.sense_zh || '',
-      pos_raw: it.category || 'L97',
-      lesson_id: CLOTHING_DRILL_LESSON,
+      pos_raw: it.category || 'L98',
+      lesson_id: SUPPLEMENTARY_NOUNS_LESSON,
+    }));
+
+    const l98HousingWords = (content?.lesson98HousingSeed?.items || []).map((it) => ({
+      lemma: it.answer_display || it.lemma,
+      sense_zh: it.sense_zh || '',
+      pos_raw: it.pos_raw || it.category || 'L98',
+      lesson_id: SUPPLEMENTARY_NOUNS_LESSON,
     }));
 
     const l98Words = (content?.supplementaryNounsSeed?.items || []).map((it) => ({
@@ -165,10 +177,10 @@ export function createDicteeService({
     }
     if (topicId === 'daily') {
       const l1to8 = courseWords.filter((w) => w.lesson_id >= 1 && w.lesson_id <= 8);
-      return { primary: l1to8, secondary: [...l97Words.slice(0, 20), ...l98Words.slice(0, 20)] };
+      return { primary: [...l1to8, ...l98HousingWords], secondary: [...l97Words.slice(0, 20), ...l98Words.slice(0, 20)] };
     }
     // random：全库综合均匀混合
-    return { primary: [...courseWords, ...l97Words, ...l98Words], secondary: [] };
+    return { primary: [...courseWords, ...l97Words, ...l98HousingWords, ...l98Words], secondary: [] };
   }
 
   function sampleWordsForTopic(topicId, targetCount) {

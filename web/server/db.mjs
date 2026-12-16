@@ -2405,7 +2405,7 @@ export function lockLesson98ForDrill(db) {
         learning_lock_reason = COALESCE(learning_lock_reason, ?),
         learning_locked_by = COALESCE(learning_locked_by, ?)
     WHERE id = ?
-  `).run(now, '第 98 课已移入「活动 · 词汇速背」模式，不与常规课程混背', 'l97_drill', SUPPLEMENTARY_NOUNS_LESSON);
+  `).run(now, '第 98 课已统一移入「活动 · 词汇速背」分类模式，不与常规课程混背', 'l97_drill', SUPPLEMENTARY_NOUNS_LESSON);
   return { locked: res.changes > 0 };
 }
 

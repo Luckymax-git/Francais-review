@@ -43,10 +43,9 @@ export class DrillView {
     this.onBack = onBack;
     this.cache = ctx.cache.drill ||= {
       phase: 'dashboard',
-      lessonId: 97,
+      lessonId: 98,
       catalog: null,
       selectedCategory: 'all',
-      showAllCats: false,
       batchCount: 12,
       onlyUncleared: true,
       sessionId: null,
@@ -58,7 +57,7 @@ export class DrillView {
       audioPrep: { done: 0, total: 0, ready: false, failed: 0, runId: 0 },
       lastAutoplayedQid: null,
     };
-    if (!this.cache.lessonId) this.cache.lessonId = 97;
+    this.cache.lessonId = 98;
     this.container = null;
     this.busy = false;
     this.mounted = false;
@@ -100,7 +99,7 @@ export class DrillView {
       return;
     }
 
-    await this.loadCatalog({ lessonId: this.cache.lessonId || 97 });
+    await this.loadCatalog({ lessonId: 98 });
   }
 
   unmount() {
@@ -112,14 +111,14 @@ export class DrillView {
     stopActiveAudio();
   }
 
-  async loadCatalog({ lessonId = this.cache.lessonId || 97, silent = false } = {}) {
+  async loadCatalog({ lessonId = 98, silent = false } = {}) {
     if (!silent && this.container) {
       this.container.replaceChildren(skeletonPage());
     }
     try {
-      const lid = Number(lessonId) === 98 ? 98 : 97;
-      const { data } = await get(`/api/drill/catalog?lesson_id=${lid}`);
-      this.cache.lessonId = lid;
+      void lessonId;
+      const { data } = await get('/api/drill/catalog?lesson_id=98');
+      this.cache.lessonId = 98;
       this.cache.catalog = data;
       this.cache.phase = 'dashboard';
       if (this.mounted) this.render();
@@ -181,7 +180,7 @@ export class DrillView {
     stopActiveAudio();
     try {
       const payload = {
-        lesson_id: Number(this.cache.lessonId) === 98 ? 98 : 97,
+        lesson_id: 98,
         category: this.cache.selectedCategory || 'all',
         count: Number(this.cache.batchCount) || 12,
         only_uncleared: Boolean(this.cache.onlyUncleared),
@@ -374,9 +373,9 @@ export class DrillView {
   }
 
   async handleResetProgress() {
-    const lid = Number(this.cache.lessonId) === 98 ? 98 : 97;
+    const lid = 98;
     const cat = this.cache.selectedCategory || 'all';
-    const total = this.cache.catalog?.total || (lid === 98 ? 257 : 81);
+    const total = this.cache.catalog?.total || 409;
     const label = cat === 'all' ? `第 ${lid} 课全部 ${total} 词` : `「${cat}」分类`;
     const ok = await confirmDialog({
       title: `重置${label}过关记录？`,
@@ -408,43 +407,22 @@ export class DrillView {
   renderDashboard() {
     const catalog = this.cache.catalog;
     if (!catalog) {
-      this.loadCatalog({ lessonId: this.cache.lessonId || 97 });
+      this.loadCatalog({ lessonId: 98 });
       return;
     }
-    const lid = Number(catalog.lesson_id || this.cache.lessonId || 97);
+    const lid = 98;
     const selectedCat = this.cache.selectedCategory || 'all';
     const allCategories = catalog.categories || [];
-    const showAllCats = Boolean(this.cache.showAllCats) || allCategories.length <= 8;
-    const visibleCats = showAllCats ? allCategories : allCategories.slice(0, 8);
     const catMeta = selectedCat === 'all'
-      ? { name: '全部词汇', total: catalog.total, cleared: catalog.cleared_total, uncleared: catalog.uncleared_total }
+      ? { name: '全部小分类', total: catalog.total, cleared: catalog.cleared_total, uncleared: catalog.uncleared_total }
       : (allCategories.find((c) => c.name === selectedCat) || { name: selectedCat, total: 0, cleared: 0, uncleared: 0 });
     const countChoices = [10, 12, 15];
-
-    const lessons = catalog.lessons || [
-      { id: 97, title: '第 97 课 · 衣物颜色描述', total: 81, cleared_total: 0 },
-      { id: 98, title: '第 98 课 · 生活补充名词', total: 257, cleared_total: 0 },
-    ];
-    const lessonSwitch = el('div', { class: 'pill-strip', role: 'group', 'aria-label': '切换速背课次', style: 'margin-bottom:12px' },
-      ...lessons.map((l) => el('button', {
-        type: 'button',
-        class: `pill-btn ${Number(l.id) === lid ? 'active' : ''}`,
-        onclick: () => {
-          if (Number(l.id) === lid) return;
-          this.cache.selectedCategory = 'all';
-          this.cache.showAllCats = false;
-          this.loadCatalog({ lessonId: l.id, silent: true });
-        },
-      }, l.id === 97
-        ? `第 97 课 · 衣物颜色描述（${l.cleared_total}/${l.total}）`
-        : `第 98 课 · 生活补充名词（${l.cleared_total}/${l.total}）`)),
-    );
 
     const lockBanner = el('div', { class: 'card card-tight drill-lock-banner' },
       el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;align-items:center' },
         el('div', { class: 'row', style: 'gap:10px;align-items:center' },
           el('span', { class: 'badge badge-l3', html: `${icon('lock', 14)} 已脱离常规 SRS` }),
-          el('span', { class: 'muted tiny' }, catalog.l98_lock_reason || '第 97、98 课均不与常规课程混背，统一在此速背通关'),
+          el('span', { class: 'muted tiny' }, catalog.l98_lock_reason || '第 98 课已统一移入「活动 · 词汇速背」分类模式，不与常规课程混背'),
         ),
         el('span', { class: 'badge badge-ok' }, '无记忆曲线 · 强效听写过关模式'),
       ),
@@ -468,15 +446,12 @@ export class DrillView {
       ),
     );
 
-    const ruleDesc = lid === 98
-      ? '判分规则：第 98 课 257 个生活补充名词均按「名词必带正确性数冠词」判分（兼容 un/une 与 le/la/les，元音/哑音 h 需用不定冠词，h aspiré 不省音；所有重音严格判错）。'
-      : '判分规则：衣物必须带冠词（un/une/le/la/des/les）；9 个变位颜色必须写全阴阳性（如 blanc, blanche）；花纹材质与尺寸无需冠词、介词和阴阳性；所有重音严格判错。';
+    const ruleDesc = '判分规则：名词（住所/家具/电器/衣物/生活物品等）必带正确冠词；9 个变位颜色写全阴阳性；楼层定位、方位介词与花纹材质按短语原样拼写；所有重音严格判错。';
 
     const pickerCard = el('div', { class: 'card drill-picker-card' },
-      lessonSwitch,
       el('div', { class: 'row-between', style: 'gap:12px;flex-wrap:wrap;align-items:flex-start' },
         el('div', {},
-          el('div', { class: 'eyebrow' }, lid === 98 ? '第 98 课分类补充名词库（21 类）' : '第 97 课分类词汇库（覆盖第 9 课同类词）'),
+          el('div', { class: 'eyebrow' }, `第 98 课统一小分类词库（共 ${allCategories.length} 个小分类）`),
           el('h2', { style: 'font-size:20px;margin-top:4px' },
             `${catMeta.name} · 总 ${catMeta.total} 词（已过关 ${catMeta.cleared} · 剩余 ${catMeta.uncleared}）`),
           el('p', { class: 'muted tiny', style: 'margin-top:6px' }, ruleDesc),
@@ -485,7 +460,7 @@ export class DrillView {
           class: 'btn btn-quiet',
           type: 'button',
           onclick: () => this.handleResetProgress(),
-        }, '重置本课记录'),
+        }, '重置本分类记录'),
       ),
       el('div', { class: 'pill-strip', role: 'group', 'aria-label': '选择词汇分类', style: 'margin-top:14px' },
         el('button', {
@@ -493,16 +468,11 @@ export class DrillView {
           class: `pill-btn ${selectedCat === 'all' ? 'active' : ''}`,
           onclick: () => { this.cache.selectedCategory = 'all'; this.renderDashboard(); },
         }, `全部（${catalog.cleared_total}/${catalog.total}）`),
-        ...visibleCats.map((c) => el('button', {
+        ...allCategories.map((c) => el('button', {
           type: 'button',
           class: `pill-btn ${selectedCat === c.name ? 'active' : ''}`,
           onclick: () => { this.cache.selectedCategory = c.name; this.renderDashboard(); },
         }, `${c.name}（${c.cleared}/${c.total}）`)),
-        allCategories.length > 8 ? el('button', {
-          type: 'button',
-          class: 'pill-btn',
-          onclick: () => { this.cache.showAllCats = !this.cache.showAllCats; this.renderDashboard(); },
-        }, this.cache.showAllCats ? '收起分类' : `展开全部分类（${allCategories.length}）`) : null,
       ),
       el('div', { class: 'row', style: 'gap:12px;flex-wrap:wrap;align-items:center;margin-top:14px' },
         el('span', { class: 'muted tiny' }, '每组词数：'),

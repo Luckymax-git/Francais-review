@@ -295,39 +295,109 @@ test('中文 TTS 声线 zh_xiaoxiao 不回退法语 Piper，且 prefetch 严格�
   }
 });
 
-test('双课速背升级：支持第 98 课 257 词（21 分类），中文判分不串台第 97 课且重置互不干扰', () => {
+test('合并第 97/98 课为统一第 98 课：只保留 31 个小分类（共 409 词）并完整收录住所/家具/方位介词新词', () => {
   withTempEnv(({ db, content }) => {
     const drill = createDrillService({ db, content, rng: () => 0.25 });
 
-    // 1. 第 97 课与第 98 课目录双课统计
-    const cat97 = drill.catalog({ lessonId: 97 });
-    assert.equal(cat97.lesson_id, 97);
-    assert.equal(cat97.total, 81);
-    assert.equal(cat97.lessons.length, 2);
-
+    // 1. 无论传 lessonId=97 还是 98，均返回统一第 98 课（不再分 97/98 两大课）
+    const catFrom97 = drill.catalog({ lessonId: 97 });
     const cat98 = drill.catalog({ lessonId: 98 });
+    assert.equal(catFrom97.lesson_id, 98);
     assert.equal(cat98.lesson_id, 98);
-    assert.equal(cat98.total, 257);
-    assert.equal(cat98.categories.length, 21);
+    assert.equal(cat98.lessons.length, 1);
+    assert.equal(cat98.total, 409); // 81 原97课 + 257 原98课 + 71 新增住所家具方位介词
+    assert.equal(cat98.categories.length, 31);
 
-    // 2. 第 98 课 order=1（tomate / 番茄）绝不能误匹配第 97 课 order=1（衬衫）的同义词表
-    const start98 = drill.startSession({ lessonId: 98, wordIds: ['supp-n98-001', 'supp-n98-003'] });
-    assert.equal(start98.lesson_id, 98);
-    assert.equal(start98.words.length, 2);
-    const tomate = start98.words[0];
-    assert.equal(tomate.word_id, 'supp-n98-001');
+    // 验证图片中所有新增分类及合入的家用电器数量均精确无误
+    const catByName = new Map(cat98.categories.map((c) => [c.name, c.total]));
+    assert.equal(catByName.get('住所类型'), 14);
+    assert.equal(catByName.get('楼层'), 8);
+    assert.equal(catByName.get('房间'), 7);
+    assert.equal(catByName.get('家具'), 10);
+    assert.equal(catByName.get('家用电器'), 19); // 15 原补充家电 + 4 新增（cuisinière/machine à laver/télévision/lampe）
+    assert.equal(catByName.get('物品和装饰'), 7);
+    assert.equal(catByName.get('室内与室外'), 5);
+    assert.equal(catByName.get('方位介词'), 16);
+    assert.equal(catByName.get('衣物'), 27);
+    assert.equal(catByName.get('颜色'), 35);
+    assert.equal(catByName.get('花纹材质和尺寸感觉'), 19);
+
+    // 2. 第 98 课中原有 supp-n98-001 (tomate) 绝不能误匹配原 l97-001 (chemise) 同义词表
+    const microItem = cat98.items.find((it) => it.category === '家用电器' && it.answer_display.includes('micro-ondes'));
+    assert.ok(microItem, '家用电器小分类应包含原有的 micro-ondes');
+
+    const startMix = drill.startSession({
+      lessonId: 98,
+      wordIds: [
+        'supp-n98-001',
+        'l98-home-001',
+        'l98-home-015',
+        'l98-home-028',
+        'l98-home-034',
+        'l98-home-056',
+        'l98-home-064',
+        microItem.word_id,
+      ],
+    });
+    assert.equal(startMix.lesson_id, 98);
+    assert.equal(startMix.words.length, 8);
+    const byId = new Map(startMix.words.map((w) => [w.word_id, w]));
+    const homeById = new Map((content.lesson98HousingSeed?.items || []).map((it) => [
+      `l98-home-${String(it.order).padStart(3, '0')}`,
+      it,
+    ]));
+
+    const tomate = byId.get('supp-n98-001');
     assert.equal(gradeDrillAnswer(tomate, 'tomate').reason, 'missing_article');
     assert.equal(gradeDrillAnswer(tomate, 'la tomate').correct, true);
     assert.equal(gradeDrillAnswer(tomate, 'une tomate').correct, true);
     assert.equal(gradeDrillChineseAnswer(tomate, '番茄').correct, true);
     assert.equal(gradeDrillChineseAnswer(tomate, '西红柿').correct, true);
-    assert.equal(gradeDrillChineseAnswer(tomate, '男士衬衫').correct, false, '第 98 课第 1 词绝不可匹配第 97 课第 1 词同义词');
+    assert.equal(gradeDrillChineseAnswer(tomate, '男士衬衫').correct, false, 'supp-n98-001 绝不可匹配原 l97-001 同义词');
 
-    // 3. 验证写入 97 课与 98 课过关后，按课次重置互不清空
+    // 验证新增住所、楼层、复数房间、家具与方位介词判分
+    const immeuble = homeById.get('l98-home-001');
+    assert.equal(gradeDrillAnswer(immeuble, 'un immeuble').correct, true);
+    assert.equal(gradeDrillAnswer(immeuble, "l'immeuble").reason, 'elision_gender');
+    assert.equal(gradeDrillChineseAnswer(immeuble, '公寓楼').correct, true);
+
+    const dernierEtage = homeById.get('l98-home-015');
+    assert.equal(gradeDrillAnswer(dernierEtage, 'au dernier étage').correct, true);
+    assert.equal(gradeDrillChineseAnswer(dernierEtage, '顶层').correct, true);
+
+    const toilettes = homeById.get('l98-home-028');
+    assert.equal(gradeDrillAnswer(toilettes, 'des toilettes').correct, true);
+    assert.equal(gradeDrillAnswer(toilettes, 'les toilettes').correct, true);
+    assert.equal(gradeDrillChineseAnswer(toilettes, '卫生间').correct, true);
+
+    const etagere = homeById.get('l98-home-034');
+    assert.equal(gradeDrillAnswer(etagere, 'une étagère').correct, true);
+
+    const aGaucheDe = homeById.get('l98-home-056');
+    assert.equal(gradeDrillAnswer(aGaucheDe, 'à gauche de').correct, true);
+    assert.equal(gradeDrillAnswer(aGaucheDe, 'à gauche').correct, true);
+    assert.equal(gradeDrillChineseAnswer(aGaucheDe, '在左边').correct, true);
+
+    const entre = homeById.get('l98-home-064');
+    assert.equal(gradeDrillAnswer(entre, 'entre').correct, true);
+    assert.equal(gradeDrillAnswer(entre, 'entre ... et ...').correct, true);
+    assert.equal(gradeDrillChineseAnswer(entre, '在两者之间').correct, true);
+
+    // 验证会话态 submitAnswer：并入的 micro-ondes 兼容图片中的 "un four à micro-ondes"，方位介词兼容省略 de
+    const sessCompat = drill.startSession({ lessonId: 98, wordIds: [microItem.word_id] });
+    assert.equal(sessCompat.words[0].category, '家用电器');
+    const qMicro = drill.nextQuestion(sessCompat.session_id).question;
+    assert.equal(drill.submitAnswer(sessCompat.session_id, { questionId: qMicro.question_id, answer: 'un four à micro-ondes' }).correct, true);
+
+    const sessPrep = drill.startSession({ lessonId: 98, wordIds: ['l98-home-056'] });
+    const qPrep = drill.nextQuestion(sessPrep.session_id).question;
+    assert.equal(drill.submitAnswer(sessPrep.session_id, { questionId: qPrep.question_id, answer: 'à gauche' }).correct, true);
+
+    // 3. 验证按小分类重置进度仅清空该小分类，保留其他小分类记录
     db.prepare('INSERT INTO drill_cleared (word_id, cleared_count, last_cleared_at) VALUES (?, 1, ?)').run('l97-001', '2026-12-10T00:00:00Z');
+    db.prepare('INSERT INTO drill_cleared (word_id, cleared_count, last_cleared_at) VALUES (?, 1, ?)').run('l98-home-030', '2026-12-10T00:00:00Z');
     db.prepare('INSERT INTO drill_cleared (word_id, cleared_count, last_cleared_at) VALUES (?, 1, ?)').run('supp-n98-001', '2026-12-10T00:00:00Z');
-    const afterReset98 = drill.resetProgress({ lessonId: 98, category: '蔬菜' });
-    assert.equal(afterReset98.cleared_total, 0);
-    assert.equal(drill.catalog({ lessonId: 97 }).cleared_total, 1, '重置第 98 课不得清掉第 97 课进度');
+    const afterResetVeg = drill.resetProgress({ lessonId: 98, category: '蔬菜' });
+    assert.equal(afterResetVeg.cleared_total, 2, '重置「蔬菜」仅清除蔬菜小分类，不得影响衣物与家具进度');
   });
 });

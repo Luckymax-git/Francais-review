@@ -38,9 +38,9 @@ const ACTIVITY_META = {
   },
   drill: {
     id: 'drill',
-    title: '词汇速背 · 第 97 & 98 课',
+    title: '词汇速背 · 第 98 课',
     badge: '速背',
-    shortDesc: '先预览 10–15 词预生成中法音频，再通过两阶段高强度听写通关，脱离记忆曲线。',
+    shortDesc: '按小分类预览 10–15 词预生成中法音频，两阶段高强度听写通关，脱离记忆曲线。',
   },
   dictee: {
     id: 'dictee',
@@ -129,7 +129,7 @@ export class ActivitiesView {
     try {
       const [actRes, drillRes, dicteeRes] = await Promise.all([
         get('/api/activities').catch(() => null),
-        get('/api/drill/catalog?lesson_id=97').catch(() => null),
+        get('/api/drill/catalog?lesson_id=98').catch(() => null),
         get('/api/dictee/sessions?limit=5').catch(() => null),
       ]);
       if (Array.isArray(actRes?.data?.activities)) {
@@ -190,19 +190,17 @@ export class ActivitiesView {
     });
 
     const drillExtra = this.cache.extras?.drill;
-    const drillLessons = drillExtra?.lessons || [];
-    const l97Stat = drillLessons.find((l) => l.id === 97);
-    const l98Stat = drillLessons.find((l) => l.id === 98);
-    const drillMetaText = (l97Stat && l98Stat)
-      ? `第 97 课 ${l97Stat.cleared_total}/${l97Stat.total} · 第 98 课 ${l98Stat.cleared_total}/${l98Stat.total}`
-      : '第 97 课 81 词 · 第 98 课 257 词';
+    const catCount = Array.isArray(drillExtra?.categories) ? drillExtra.categories.length : 31;
+    const drillMetaText = drillExtra?.total
+      ? `第 98 课 ${drillExtra.cleared_total || 0}/${drillExtra.total} 词 · ${catCount} 个小分类`
+      : '第 98 课 409 词 · 31 个小分类';
     cards.push(el('article', { class: 'card activity-dir-card', 'data-activity-id': 'drill' },
       el('div', { class: 'row-between' },
         el('div', { class: 'row', style: 'gap:8px;align-items:center' },
           el('span', { class: 'badge badge-l2' }, ACTIVITY_META.drill.badge),
           el('h2', { style: 'font-size:20px;margin:0' }, ACTIVITY_META.drill.title),
         ),
-        el('span', { class: 'badge badge-ok' }, '双课速背'),
+        el('span', { class: 'badge badge-ok' }, '分类速背'),
       ),
       el('p', { class: 'muted small', style: 'margin-top:10px;line-height:1.6' }, ACTIVITY_META.drill.shortDesc),
       el('div', { class: 'activity-dir-meta tiny muted', style: 'margin-top:14px' }, drillMetaText),

@@ -248,7 +248,7 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
   function lessonsWithProgress() {
     const states = getAllStates(db);
     const rows = db.prepare('SELECT * FROM lessons ORDER BY id').all();
-    return rows.filter((lesson) => Number(lesson.id) !== SUPPLEMENTARY_VERBS_LESSON).map((lesson) => {
+    return rows.filter((lesson) => ![CLOTHING_DRILL_LESSON, SUPPLEMENTARY_VERBS_LESSON].includes(Number(lesson.id))).map((lesson) => {
       const words = content.lessonWords(lesson.id);
       const introduced = words.filter((w) => states.get(w.id)?.introduced_at).length;
       const known = words.filter((w) => states.get(w.id)?.known).length;
