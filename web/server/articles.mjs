@@ -11,7 +11,7 @@ import { comparisonKey, nfc, stripAccents, tokenizeFrench, truncate } from './te
 import { gradeDrillAnswer, gradeDrillChineseAnswer } from './drill.mjs';
 import { shuffle } from './utils.mjs';
 
-const CHUNK_SIZE = 12;
+const CHUNK_SIZE = 6;
 const MAX_SENTENCES = 90;
 const SESSION_TTL_MS = 4 * 60 * 60 * 1000;
 
@@ -603,73 +603,102 @@ export function createArticleService({ db, content, llm = null, logger = null, r
     let usedModel = '';
     let usedProvider = '';
 
-    for (let offset = 0; offset < sentences.length; offset += CHUNK_SIZE) {
-      const chunk = sentences.slice(offset, offset + CHUNK_SIZE);
-      const res = await llm.analyzeArticleChunk({
-        title: cleanTitle,
-        chunkSentences: chunk,
-        unknownCandidatesBySentence,
-        requestId,
-      });
-      if (!res?.available) {
-        throw Object.assign(new Error(res?.reason || 'article_analysis_failed'), { status: 502 });
-      }
-      if (res.model) usedModel = res.model;
-      if (res.provider) usedProvider = res.provider;
-      if (res.data?.summary_zh) summaryParts.push(String(res.data.summary_zh).trim());
+    const BISECT_RETRY_CODES = new Set([
+      'llm_json_parse',
+      'llm_output_truncated',
+      'llm_schema_invalid',
+      'llm_timeout',
+    ]);
 
-      const returned = Array.isArray(res.data?.sentences) ? res.data.sentences : [];
-      for (let i = 0; i < chunk.length; i += 1) {
-        const orig = chunk[i];
-        const aiItem = returned.find((r) => Number(r?.index) === orig.index) || returned[i] || {};
-        const aiVocab = Array.isArray(aiItem.vocab) ? aiItem.vocab : [];
-        const cleanVocab = aiVocab.map((v, vIdx) => ({
-          id: `s${orig.index}_v${vIdx + 1}`,
-          surface: String(v?.surface || v?.lemma || '').trim(),
-          lemma: String(v?.lemma || v?.surface || '').trim(),
-          answer_display: String(v?.answer_display || v?.lemma || v?.surface || '').trim(),
-          pos: String(v?.pos || 'expr.').trim(),
-          gender: ['m', 'f', 'none'].includes(String(v?.gender || 'none')) ? String(v?.gender || 'none') : 'none',
-          meaning_zh: String(v?.meaning_zh || '').trim(),
-          zh_synonyms: Array.isArray(v?.zh_synonyms) ? v.zh_synonyms : [],
-          accepted_fr: Array.isArray(v?.accepted_fr) ? v.accepted_fr : [],
-          is_unknown: v?.is_unknown !== false,
-          is_phrase: Boolean(v?.is_phrase),
-          note_zh: String(v?.note_zh || '').trim(),
-        })).filter((v) => v.surface && v.meaning_zh);
-
-        const aiGrammar = Array.isArray(aiItem.grammar_points) ? aiItem.grammar_points : [];
-        const cleanGrammar = aiGrammar.map((g) => ({
-          title: String(g?.title || '').trim(),
-          span: String(g?.span || '').trim(),
-          explanation_zh: String(g?.explanation_zh || '').trim(),
-        })).filter((g) => g.title && g.explanation_zh);
-
-        const rawCloze = aiItem.cloze && typeof aiItem.cloze === 'object' ? aiItem.cloze : null;
-        const cleanCloze = (rawCloze && String(rawCloze.prompt_fr || '').includes('___') && String(rawCloze.answer || '').trim())
-          ? {
-            prompt_fr: String(rawCloze.prompt_fr).trim(),
-            answer: String(rawCloze.answer).trim(),
-            accepted: Array.isArray(rawCloze.accepted) && rawCloze.accepted.length
-              ? [...new Set([String(rawCloze.answer).trim(), ...rawCloze.accepted.map((x) => String(x || '').trim()).filter(Boolean)])]
-              : [String(rawCloze.answer).trim()],
-            hint_zh: String(rawCloze.hint_zh || '').trim(),
-            focus: ['vocab', 'grammar', 'prep', 'phrase'].includes(rawCloze.focus) ? rawCloze.focus : 'grammar',
-          }
-          : null;
-
-        analyzedByIndex.set(orig.index, {
-          index: orig.index,
-          section: orig.section || '',
-          speaker: orig.speaker || '',
-          fr: orig.fr,
-          zh: String(aiItem.zh || '').trim() || orig.fr,
-          is_key_sentence: Boolean(aiItem.is_key_sentence),
-          key_reason_zh: String(aiItem.key_reason_zh || '').trim(),
-          vocab: cleanVocab,
-          grammar_points: cleanGrammar,
-          cloze: cleanCloze,
+    async function analyzeChunkWithBisect(chunk) {
+      try {
+        const res = await llm.analyzeArticleChunk({
+          title: cleanTitle,
+          chunkSentences: chunk,
+          unknownCandidatesBySentence,
+          requestId,
         });
+        if (!res?.available) {
+          throw Object.assign(new Error(res?.reason || 'article_analysis_failed'), { status: 502 });
+        }
+        return [{ chunk, res }];
+      } catch (error) {
+        if (chunk.length > 1 && BISECT_RETRY_CODES.has(error?.message)) {
+          logger?.warn('articles.chunk.bisect', {
+            module: 'articles',
+            requestId,
+            data: { chunk_len: chunk.length, reason: error.message },
+          });
+          const mid = Math.ceil(chunk.length / 2);
+          const left = await analyzeChunkWithBisect(chunk.slice(0, mid));
+          const right = await analyzeChunkWithBisect(chunk.slice(mid));
+          return [...left, ...right];
+        }
+        throw error;
+      }
+    }
+
+    for (let offset = 0; offset < sentences.length; offset += CHUNK_SIZE) {
+      const topChunk = sentences.slice(offset, offset + CHUNK_SIZE);
+      const subResults = await analyzeChunkWithBisect(topChunk);
+      for (const { chunk, res } of subResults) {
+        if (res.model) usedModel = res.model;
+        if (res.provider) usedProvider = res.provider;
+        if (res.data?.summary_zh) summaryParts.push(String(res.data.summary_zh).trim());
+
+        const returned = Array.isArray(res.data?.sentences) ? res.data.sentences : [];
+        for (let i = 0; i < chunk.length; i += 1) {
+          const orig = chunk[i];
+          const aiItem = returned.find((r) => Number(r?.index) === orig.index) || returned[i] || {};
+          const aiVocab = Array.isArray(aiItem.vocab) ? aiItem.vocab : [];
+          const cleanVocab = aiVocab.map((v, vIdx) => ({
+            id: `s${orig.index}_v${vIdx + 1}`,
+            surface: String(v?.surface || v?.lemma || '').trim(),
+            lemma: String(v?.lemma || v?.surface || '').trim(),
+            answer_display: String(v?.answer_display || v?.lemma || v?.surface || '').trim(),
+            pos: String(v?.pos || 'expr.').trim(),
+            gender: ['m', 'f', 'none'].includes(String(v?.gender || 'none')) ? String(v?.gender || 'none') : 'none',
+            meaning_zh: String(v?.meaning_zh || '').trim(),
+            zh_synonyms: Array.isArray(v?.zh_synonyms) ? v.zh_synonyms : [],
+            accepted_fr: Array.isArray(v?.accepted_fr) ? v.accepted_fr : [],
+            is_unknown: v?.is_unknown !== false,
+            is_phrase: Boolean(v?.is_phrase),
+            note_zh: String(v?.note_zh || '').trim(),
+          })).filter((v) => v.surface && v.meaning_zh);
+
+          const aiGrammar = Array.isArray(aiItem.grammar_points) ? aiItem.grammar_points : [];
+          const cleanGrammar = aiGrammar.map((g) => ({
+            title: String(g?.title || '').trim(),
+            span: String(g?.span || '').trim(),
+            explanation_zh: String(g?.explanation_zh || '').trim(),
+          })).filter((g) => g.title && g.explanation_zh);
+
+          const rawCloze = aiItem.cloze && typeof aiItem.cloze === 'object' ? aiItem.cloze : null;
+          const cleanCloze = (rawCloze && String(rawCloze.prompt_fr || '').includes('___') && String(rawCloze.answer || '').trim())
+            ? {
+              prompt_fr: String(rawCloze.prompt_fr).trim(),
+              answer: String(rawCloze.answer).trim(),
+              accepted: Array.isArray(rawCloze.accepted) && rawCloze.accepted.length
+                ? [...new Set([String(rawCloze.answer).trim(), ...rawCloze.accepted.map((x) => String(x || '').trim()).filter(Boolean)])]
+                : [String(rawCloze.answer).trim()],
+              hint_zh: String(rawCloze.hint_zh || '').trim(),
+              focus: ['vocab', 'grammar', 'prep', 'phrase'].includes(rawCloze.focus) ? rawCloze.focus : 'grammar',
+            }
+            : null;
+
+          analyzedByIndex.set(orig.index, {
+            index: orig.index,
+            section: orig.section || '',
+            speaker: orig.speaker || '',
+            fr: orig.fr,
+            zh: String(aiItem.zh || '').trim() || orig.fr,
+            is_key_sentence: Boolean(aiItem.is_key_sentence),
+            key_reason_zh: String(aiItem.key_reason_zh || '').trim(),
+            vocab: cleanVocab,
+            grammar_points: cleanGrammar,
+            cloze: cleanCloze,
+          });
+        }
       }
     }
 

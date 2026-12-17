@@ -126,6 +126,15 @@ export async function api(path, { method = 'GET', body, signal, requestId } = {}
       secrets_unavailable: '后端密钥存储不可用，请检查 data 目录权限。',
       not_found: '接口不存在或后端版本过旧，请重启应用后刷新页面。',
       internal_error: '后端内部错误，请开启调试模式查看日志。',
+      llm_json_parse: 'AI 返回格式异常，请重试或缩短单次文本长度。',
+      llm_output_truncated: 'AI 单次输出被截断，请重试或拆小篇幅后再试。',
+      llm_schema_invalid: 'AI 返回字段不完整，请重试。',
+      llm_timeout: 'AI 响应超时，请检查代理连接或稍后重试。',
+      llm_unavailable: '未配置可用的 AI 密钥，请前往「设置」页配置 Gemini 或 DeepSeek Key。',
+      llm_daily_limit: '今日 AI Token 用量已达上限，可在「设置」调整或明日再试。',
+      llm_rate_limited: 'AI 请求过于频繁，请稍等几秒再试。',
+      llm_circuit_open: 'AI 接口暂时熔断保护中，请 1 分钟后再试。',
+      gemini_key_required_for_photo: '截图识别需要配置可用的 Gemini API Key（DeepSeek 暂不支持看图）。',
     }[code] || '请求失败，请重试。';
     captureClientError('api', friendly, {
       status: response.status,

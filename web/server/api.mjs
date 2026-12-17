@@ -1325,21 +1325,30 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
       }
       sendText(res, 405, 'Method not allowed');
     } catch (error) {
-      const status = error.status || 500;
+      let status = error.status;
+      if (!status) {
+        const msg = String(error.message || '');
+        if (msg === 'llm_timeout') status = 504;
+        else if (msg === 'llm_rate_limited' || msg === 'llm_daily_limit') status = 429;
+        else if (msg === 'llm_unavailable' || msg === 'llm_circuit_open') status = 503;
+        else if (['llm_json_parse', 'llm_output_truncated', 'llm_schema_invalid', 'llm_failed'].includes(msg) || /^llm_http_/.test(msg)) status = 502;
+        else status = 500;
+      }
+      const detail = truncate(String(error.detail || error.upstreamMessage || ''), 200);
       if (status >= 500) {
         logger.error('error.unhandled', {
           module: 'api', requestId, route: url.pathname,
           message: error.message,
-          data: { error_type: error.name, status, stack: truncate(error.stack || '', 1200) },
+          data: { error_type: error.name, status, ...(detail ? { detail } : {}), stack: truncate(error.stack || '', 1200) },
         });
       } else {
         logger.warn('api.error', {
           module: 'api', requestId, route: url.pathname,
-          data: { error: error.message, status },
+          data: { error: error.message, status, ...(detail ? { detail } : {}) },
         });
       }
       if (!res.headersSent) {
-        sendJson(res, status, { error: error.message, request_id: requestId });
+        sendJson(res, status, { error: error.message, ...(detail ? { detail } : {}), request_id: requestId });
       } else {
         res.end();
       }

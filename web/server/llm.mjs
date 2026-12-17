@@ -26,12 +26,116 @@ function stripCodeFence(text) {
   return fence ? fence[1].trim() : s;
 }
 
-function safeJsonParse(text) {
-  try {
-    return { ok: true, value: JSON.parse(stripCodeFence(text)) };
-  } catch (error) {
-    return { ok: false, error: error.message };
+function extractOuterJson(text) {
+  const s = String(text || '');
+  let start = -1;
+  for (let i = 0; i < s.length; i += 1) {
+    if (s[i] === '{' || s[i] === '[') {
+      start = i;
+      break;
+    }
   }
+  if (start < 0) return '';
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (let i = start; i < s.length; i += 1) {
+    const ch = s[i];
+    if (inString) {
+      if (escape) {
+        escape = false;
+      } else if (ch === '\\') {
+        escape = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{' || ch === '[') {
+      depth += 1;
+    } else if (ch === '}' || ch === ']') {
+      depth -= 1;
+      if (depth === 0) return s.slice(start, i + 1);
+    }
+  }
+  return '';
+}
+
+function repairCommonJsonIssues(src) {
+  const s = String(src || '');
+  let out = '';
+  let inString = false;
+  let escape = false;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (inString) {
+      if (escape) {
+        out += ch;
+        escape = false;
+      } else if (ch === '\\') {
+        out += ch;
+        escape = true;
+      } else if (ch === '"') {
+        out += ch;
+        inString = false;
+      } else if (ch === '\n') {
+        out += '\\n';
+      } else if (ch === '\r') {
+        out += '\\r';
+      } else if (ch === '\t') {
+        out += '\\t';
+      } else if (ch.charCodeAt(0) < 0x20) {
+        out += ' ';
+      } else {
+        out += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+    } else if (ch === ',') {
+      let j = i + 1;
+      while (j < s.length && /[ \t\r\n]/.test(s[j])) j += 1;
+      if (s[j] !== '}' && s[j] !== ']') out += ch;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function safeJsonParse(text) {
+  const raw = String(text || '').trim();
+  const stripped = stripCodeFence(raw);
+  const inlineFence = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1]?.trim() || '';
+  const candidates = [...new Set([
+    stripped,
+    inlineFence,
+    extractOuterJson(stripped),
+    extractOuterJson(raw),
+  ].filter(Boolean))];
+  if (!candidates.length) {
+    return { ok: false, error: 'empty_json' };
+  }
+  let firstError = '';
+  for (const cand of candidates) {
+    try {
+      return { ok: true, value: JSON.parse(cand) };
+    } catch (error) {
+      if (!firstError) firstError = error.message;
+    }
+  }
+  for (const cand of candidates) {
+    try {
+      return { ok: true, value: JSON.parse(repairCommonJsonIssues(cand)) };
+    } catch {
+      /* keep original parse error */
+    }
+  }
+  return { ok: false, error: firstError || 'invalid_json' };
 }
 
 function extractUpstreamErrorMessage(rawText) {
@@ -325,6 +429,12 @@ export function createLLM({
     const apiKey = keyForProvider(providerName);
     if (!apiKey) throw Object.assign(new Error('llm_unavailable'), { retryable: false, attempts: 0, kind, provider: providerName });
     const delays = Array.isArray(retryDelaysMs) && retryDelaysMs.length ? retryDelaysMs : [250, 500];
+    const baseMaxTokens = cfg.isGemini4
+      ? Math.max(maxTokens, maxTokens < 200 ? 512 : 1600)
+      : maxTokens;
+    let attemptMaxTokens = cfg.id === 'deepseek'
+      ? Math.min(8192, baseMaxTokens)
+      : baseMaxTokens;
     let lastError = null;
 
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -341,16 +451,13 @@ export function createLLM({
         const timer = setTimeout(() => controller.abort(), timeout);
         const started = Date.now();
         try {
-          const effectiveMaxTokens = cfg.isGemini4
-            ? Math.max(maxTokens, maxTokens < 200 ? 512 : 1600)
-            : maxTokens;
           const body = {
             model: cfg.model,
             messages: [
               { role: 'system', content: system },
               { role: 'user', content: user },
             ],
-            max_tokens: effectiveMaxTokens,
+            max_tokens: attemptMaxTokens,
           };
           if (!cfg.isGemini4) body.temperature = 0.2;
           if (cfg.reasoningEffort) body.reasoning_effort = cfg.reasoningEffort;
@@ -360,7 +467,7 @@ export function createLLM({
             message: 'LLM 请求',
             data: {
               provider: providerName, model: cfg.model, prompt_version: PROMPT_VERSION, timeout_ms: timeout, kind,
-              attempt, max_attempts: maxAttempts, concurrency: semaphore.stats(),
+              attempt, max_attempts: maxAttempts, max_tokens: attemptMaxTokens, concurrency: semaphore.stats(),
             },
           });
           const response = await effectiveFetch(`${cfg.baseUrl}/chat/completions`, {
@@ -404,24 +511,49 @@ export function createLLM({
           const completionTokens = json.usage?.completion_tokens || 0;
           addUsage(tokens, kind);
           const content = json.choices?.[0]?.message?.content || '';
+          const finishReason = json.choices?.[0]?.finish_reason || '';
           const parsed = safeJsonParse(content);
           logger?.info('llm.response', {
             module: 'llm', requestId, sessionId, durationMs: latency,
             data: {
               provider: providerName, model: cfg.model, status: 'ok', tokens,
               prompt_tokens: promptTokens, completion_tokens: completionTokens,
-              first_byte_ms: ttfb, finish_reason: json.choices?.[0]?.finish_reason,
+              first_byte_ms: ttfb, finish_reason: finishReason,
               json_ok: parsed.ok, attempt,
             },
           });
           if (expectJson && !parsed.ok) {
+            const isTruncated = finishReason === 'length';
             logger?.warn('llm.validation', {
               module: 'llm', requestId, sessionId,
-              data: { provider: providerName, schema_ok: false, reason: 'json_parse', retry_count: attempt },
+              data: {
+                provider: providerName,
+                schema_ok: false,
+                reason: isTruncated ? 'length_truncated' : 'json_parse',
+                finish_reason: finishReason,
+                parse_error: truncate(parsed.error || '', 160),
+                content_len: content.length,
+                content_tail: truncate(content.slice(-120), 120),
+                max_tokens: attemptMaxTokens,
+                retry_count: attempt,
+              },
             });
-            lastError = Object.assign(new Error('llm_json_parse'), { retryable: true, attempts: attempt + 1, kind, provider: providerName });
+            lastError = Object.assign(
+              new Error(isTruncated ? 'llm_output_truncated' : 'llm_json_parse'),
+              {
+                retryable: true,
+                attempts: attempt + 1,
+                kind,
+                provider: providerName,
+                finishReason,
+                detail: isTruncated ? `finish_reason=length (${content.length} chars)` : truncate(parsed.error || '', 160),
+              },
+            );
+            if (isTruncated) {
+              attemptMaxTokens = Math.min(cfg.id === 'deepseek' ? 8192 : 16384, Math.round(attemptMaxTokens * 1.5));
+            }
             if (attempt + 1 < maxAttempts) {
-              await retryWait(attempt, delays, 0, { requestId, sessionId, reason: 'json_parse' });
+              await retryWait(attempt, delays, 0, { requestId, sessionId, reason: lastError.message });
             }
             continue;
           }
@@ -1357,7 +1489,7 @@ ${candidateText || '（无）'}`,
       user: userContent,
       requestId,
       sessionId,
-      maxTokens: 3000,
+      maxTokens: 6000,
       timeout: 60_000,
       maxAttempts: 2,
       validate: validateDicteeGradeSchema,
@@ -1450,7 +1582,7 @@ ${candidateText || '（无）'}`,
       user,
       requestId,
       sessionId,
-      maxTokens: 3000,
+      maxTokens: 6000,
       timeout: 60_000,
       maxAttempts: 2,
       validate: validateArticleOcrSchema,
@@ -1553,6 +1685,7 @@ ${candidateText || '（无）'}`,
       '3. grammar_points 指出该句 1–2 个最核心语法/句型/介词/代词难点（span 必须是原句中的真实片段），浅显易懂。',
       '4. is_key_sentence 标出值得背诵的重点好句或难句，并说明 key_reason_zh。',
       '5. cloze 尽量为有考点的句子生成 1 道“原句语境挖空”题：prompt_fr 必须由原句 fr 将 1 处考点词/短语替换为 ___ 得到，answer 与 accepted 为标准填入答案。',
+      '6. 为防输出截断，每条 note_zh / explanation_zh / key_reason_zh 保持简明（≤ 45 字），zh_synonyms 最多 3 项，accepted_fr 最多 2 项；JSON 字符串值内严禁出现未转义换行或英文双引号（引用请用「」或 « »）。',
       'JSON 结构：{"summary_zh":"本段大意（1句）","sentences":[{"index":1,"zh":"中文意译","is_key_sentence":true,"key_reason_zh":"重点理由","vocab":[{"surface":"原句出现形式","lemma":"原形","answer_display":"标准展示","pos":"n.m./v./loc.","gender":"m|f|none","meaning_zh":"中文","zh_synonyms":["中文1"],"accepted_fr":["写法1"],"is_unknown":true,"is_phrase":false,"note_zh":"备注"}],"grammar_points":[{"title":"难点标题","span":"原句片段","explanation_zh":"中文讲解"}],"cloze":{"prompt_fr":"原句带 ___ 挖空","answer":"答案","accepted":["答案"],"hint_zh":"中文提示","focus":"vocab|grammar|prep|phrase"}}]}',
     ].join('\n');
 
@@ -1566,8 +1699,8 @@ ${candidateText || '（无）'}`,
       user: `文章标题：${title || '未命名课文'}\n\n待精讲句子（共 ${chunkSentences.length} 句）：\n${payloadLines}\n\n请严格按上述 JSON 结构输出。`,
       requestId,
       sessionId,
-      maxTokens: 4096,
-      timeout: 60_000,
+      maxTokens: 12000,
+      timeout: timeoutProfiles.batch,
       maxAttempts: 2,
       validate: validateArticleChunkSchema,
       kind: 'interactive',

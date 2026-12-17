@@ -325,3 +325,51 @@ test('支持同一课多篇文章与多小标题（空行感叹/问句标题、#
     assert.deepEqual(detailA1.lesson_siblings.map((s) => s.id), [a1.id, a2.id]);
   });
 });
+
+test('分片遭遇 llm_json_parse / llm_output_truncated 时自动二分降片并完整拼装入库', async () => {
+  await withTempEnv({ llmMock: '1' }, async ({ db, content }) => {
+    const chunkSizesTried = [];
+    const flakyLlm = {
+      available: () => true,
+      async analyzeArticleChunk({ chunkSentences }) {
+        chunkSizesTried.push(chunkSentences.length);
+        if (chunkSentences.length > 3) {
+          throw new Error('llm_json_parse');
+        }
+        return {
+          available: true,
+          model: 'test-bisect-model',
+          provider: 'gemini',
+          data: {
+            summary_zh: `子片(${chunkSentences[0].index}-${chunkSentences[chunkSentences.length - 1].index})`,
+            sentences: chunkSentences.map((s) => ({
+              index: s.index,
+              zh: `译文 ${s.index}`,
+              is_key_sentence: s.index === 1,
+              key_reason_zh: s.index === 1 ? '重点句' : '',
+              vocab: [],
+              grammar_points: [],
+              cloze: null,
+            })),
+          },
+        };
+      },
+    };
+
+    const customArticles = createArticleService({ db, content, llm: flakyLlm, logger, rng: () => 0.3 });
+    const raw8 = Array.from({ length: 8 }, (_, idx) => `Phrase numéro ${idx + 1}.`).join('\n');
+    const created = await customArticles.createArticle({
+      lessonNo: 9,
+      title: '测试二分降片',
+      rawText: raw8,
+    });
+
+    assert.equal(created.analysis.sentences.length, 8);
+    assert.deepEqual(
+      created.analysis.sentences.map((s) => s.zh),
+      ['译文 1', '译文 2', '译文 3', '译文 4', '译文 5', '译文 6', '译文 7', '译文 8'],
+    );
+    assert.ok(chunkSizesTried[0] <= 6, '初始分片大小应从 12 降至 <= 6');
+    assert.ok(chunkSizesTried.includes(3), '超过阈值失败时应二分拆为 3 句子片重试');
+  });
+});

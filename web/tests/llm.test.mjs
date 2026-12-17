@@ -487,3 +487,115 @@ test('testConnection 在收到 Google 400 数组 JSON 时解析 error_detail、�
   assert.ok(res.error_detail.includes('[REDACTED]'));
   assert.ok(res.hint.includes('API Key 无效'));
 });
+
+test('safeJsonParse 容错提取前缀解释+代码围栏+尾部逗号+字符串未转义换行', async () => {
+  const localDb = openDatabase(path.join(tmpDir, 'llm-json-repair.db'));
+  let calls = 0;
+  const wrappedPayload = [
+    'Voici l’analyse demandée :',
+    '```json',
+    '{',
+    '  "summary_zh": "第一行介绍',
+    '第二行补充",',
+    '  "sentences": [',
+    '    {',
+    '      "index": 1,',
+    '      "zh": "你好。",',
+    '      "vocab": [],',
+    '      "grammar_points": [],',
+    '    },',
+    '  ],',
+    '}',
+    '```',
+    'Esperant que cela vous aide.',
+  ].join('\n');
+
+  const fetchImpl = async () => {
+    calls += 1;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: wrappedPayload }, finish_reason: 'stop' }],
+        usage: { total_tokens: 40 },
+      }),
+      text: async () => '',
+    };
+  };
+
+  const llm = createLLM({
+    db: localDb,
+    logger: logger(),
+    fetchImpl,
+    env: { GEMINI_API_KEY: 'AIza-mock-gemini' },
+  });
+
+  const res = await llm.analyzeArticleChunk({
+    title: 'Test',
+    chunkSentences: [{ index: 1, fr: 'Bonjour.' }],
+  });
+  assert.equal(calls, 1, '带围栏、尾逗号与换行的 JSON 应一次解析成功，无需重试');
+  assert.equal(res.data.sentences[0].zh, '你好。');
+  assert.ok(res.data.summary_zh.includes('第二行补充'));
+});
+
+test('finish_reason=length 截断时自动扩容 max_tokens 并抛出 llm_output_truncated，DeepSeek 上限钳位 8192', async () => {
+  const localDb = openDatabase(path.join(tmpDir, 'llm-trunc.db'));
+  const observedMaxTokens = [];
+  const fetchGeminiTrunc = async (_url, opts) => {
+    observedMaxTokens.push(JSON.parse(opts.body).max_tokens);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: '{"summary_zh":"x","sentences":[{"index":1,' }, finish_reason: 'length' }],
+        usage: { total_tokens: 50 },
+      }),
+      text: async () => '',
+    };
+  };
+
+  const geminiLlm = createLLM({
+    db: localDb,
+    logger: logger(),
+    fetchImpl: fetchGeminiTrunc,
+    env: { GEMINI_API_KEY: 'AIza-mock-gemini' },
+  });
+
+  await assert.rejects(
+    () => geminiLlm.analyzeArticleChunk({
+      title: 'Long',
+      chunkSentences: [{ index: 1, fr: 'Bonjour.' }],
+    }),
+    (err) => err.message === 'llm_output_truncated' && String(err.detail || '').includes('finish_reason=length'),
+  );
+  assert.equal(observedMaxTokens.length, 2);
+  assert.equal(observedMaxTokens[0], 12000);
+  assert.equal(observedMaxTokens[1], 16384, 'length 截断重试时应自动放大 max_tokens');
+
+  let deepseekMaxTokens = 0;
+  const fetchDeepseekOk = async (_url, opts) => {
+    deepseekMaxTokens = JSON.parse(opts.body).max_tokens;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: '{"summary_zh":"ok","sentences":[{"index":1,"zh":"你好。"}]}' }, finish_reason: 'stop' }],
+        usage: { total_tokens: 20 },
+      }),
+      text: async () => '',
+    };
+  };
+
+  const dsLlm = createLLM({
+    db: localDb,
+    logger: logger(),
+    fetchImpl: fetchDeepseekOk,
+    resolveProviderKey: (p) => (p === 'deepseek' ? 'sk-ds-key' : null),
+  });
+  await dsLlm.analyzeArticleChunk({
+    title: 'DS',
+    chunkSentences: [{ index: 1, fr: 'Bonjour.' }],
+  });
+  assert.equal(deepseekMaxTokens, 8192, 'DeepSeek 端点的 max_tokens 不得超过 8192 上限');
+});
