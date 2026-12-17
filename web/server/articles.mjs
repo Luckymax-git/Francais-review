@@ -12,7 +12,7 @@ import { gradeDrillAnswer, gradeDrillChineseAnswer } from './drill.mjs';
 import { shuffle } from './utils.mjs';
 
 const CHUNK_SIZE = 12;
-const MAX_SENTENCES = 60;
+const MAX_SENTENCES = 90;
 const SESSION_TTL_MS = 4 * 60 * 60 * 1000;
 
 const COMMON_FRENCH_STOPWORDS = new Set([
@@ -65,7 +65,7 @@ function stripTranslationEdges(text) {
 }
 
 /**
- * 将粘贴或 OCR 提取的课文规范分句，识别小节标题并保持对话紧凑自然。
+ * 将粘贴或 OCR 提取的课文规范分句，识别小节标题（含多篇/多小标题、Markdown `## ` 标题、空行分段标题）并保持对话紧凑自然。
  */
 export function splitArticleText(rawText) {
   const normalized = nfc(String(rawText || ''))
@@ -74,7 +74,8 @@ export function splitArticleText(rawText) {
     .trim();
   if (!normalized) return { sections: [], sentences: [] };
 
-  const lines = normalized.split('\n').map((l) => l.trim()).filter(Boolean);
+  const rawLines = normalized.split('\n').map((l) => l.trim());
+  const isIgnorableLine = (l) => !l || /^\d{1,2}:\d{2}\s*\/\s*\d{1,2}:\d{2}$/.test(l);
   const sentences = [];
   const sectionsMap = [];
   let currentSection = '';
@@ -101,19 +102,52 @@ export function splitArticleText(rawText) {
     }
   };
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (/^\d{1,2}:\d{2}\s*\/\s*\d{1,2}:\d{2}$/.test(line)) continue;
-
-    const looksLikeHeading = !/^[-–—]/.test(line)
-      && !/[.!?…:;]$/.test(line)
-      && line.length <= 45
-      && i < lines.length - 1;
-    if (looksLikeHeading) {
-      currentSection = line;
+  let prevWasBlank = true;
+  let seenContent = false;
+  for (let i = 0; i < rawLines.length; i += 1) {
+    const line = rawLines[i];
+    if (isIgnorableLine(line)) {
+      prevWasBlank = true;
       continue;
     }
 
+    const hasMoreContentAhead = rawLines.slice(i + 1).some((x) => !isIgnorableLine(x));
+    const nextIsBlank = i + 1 < rawLines.length && rawLines[i + 1] === '';
+
+    const explicitMatch = line.match(/^#{1,3}\s+(.+)$/) || line.match(/^={2,}\s*(.+?)\s*={2,}$/);
+    if (explicitMatch && hasMoreContentAhead) {
+      currentSection = explicitMatch[1].trim();
+      prevWasBlank = true;
+      seenContent = true;
+      continue;
+    }
+
+    const noMultiSentInside = !/[.!?]\s+[A-ZÀ-ÖØ-Þ]/.test(line);
+    const startsWithPronounOrGreeting = /^(?:je|j'|tu|il|elle|on|nous|vous|ils|elles|c'est|c’est|ce sont|merci|bonjour|bonsoir|salut)\b/i.test(line);
+    const looksLikeExplicitSectionLabel = /^(?:texte|document|article|dialogue|chapitre|partie|leçon|lecture)\s*[0-9ivx]*\b/i.test(line);
+
+    const noTerminalStop = !/[.!?…:;]$/.test(line) && line.length <= 55;
+    const standaloneTitleWithPunct = (prevWasBlank || !seenContent)
+      && hasMoreContentAhead
+      && line.length <= 65
+      && noMultiSentInside
+      && !/[,;]$/.test(line)
+      && (looksLikeExplicitSectionLabel || (!line.endsWith('.') && (nextIsBlank || !startsWithPronounOrGreeting)));
+
+    const looksLikeHeading = !/^[-–—]/.test(line)
+      && hasMoreContentAhead
+      && noMultiSentInside
+      && (noTerminalStop || standaloneTitleWithPunct);
+
+    if (looksLikeHeading) {
+      currentSection = line;
+      prevWasBlank = false;
+      seenContent = true;
+      continue;
+    }
+
+    seenContent = true;
+    prevWasBlank = false;
     if (line.length <= 130) {
       pushSentence(line, currentSection);
     } else {
@@ -272,6 +306,8 @@ export function createArticleService({ db, content, llm = null, logger = null, r
 
   function summarizeRow(row) {
     const analysis = safeJsonParse(row.analysis_json, {});
+    const sections = Array.isArray(analysis.sections) ? analysis.sections : [];
+    const sectionTitles = sections.map((s) => String(s?.title || '').trim()).filter(Boolean);
     const sentences = Array.isArray(analysis.sentences) ? analysis.sentences : [];
     const vocabList = Array.isArray(analysis.vocab_list) ? analysis.vocab_list : [];
     const pinned = safeJsonParse(row.pinned_sentences_json, []);
@@ -287,6 +323,8 @@ export function createArticleService({ db, content, llm = null, logger = null, r
       title: row.title,
       source_type: row.source_type || 'text',
       summary_zh: analysis.summary_zh || '',
+      section_titles: sectionTitles,
+      section_count: sections.length,
       sentence_count: sentences.length,
       vocab_count: vocabList.length,
       unknown_vocab_count: unknownCount,
@@ -308,24 +346,43 @@ export function createArticleService({ db, content, llm = null, logger = null, r
     ensureSeeded();
     const rows = db.prepare(`
       SELECT * FROM article_analyses
-      ORDER BY CASE WHEN lesson_no IS NULL THEN 9999 ELSE lesson_no END ASC, created_at DESC
+      ORDER BY CASE WHEN lesson_no IS NULL THEN 9999 ELSE lesson_no END ASC, created_at ASC
     `).all();
     const articles = rows.map(summarizeRow);
 
     const byLesson = new Map();
     for (const a of articles) {
-      if (a.lesson_no && !byLesson.has(a.lesson_no)) byLesson.set(a.lesson_no, a);
+      if (a.lesson_no) {
+        if (!byLesson.has(a.lesson_no)) byLesson.set(a.lesson_no, []);
+        byLesson.get(a.lesson_no).push(a);
+      }
     }
     const maxSlot = Math.max(11, ...[...byLesson.keys()]);
     const lessonSlots = [];
     for (let n = 1; n <= maxSlot; n += 1) {
-      const match = byLesson.get(n) || null;
+      const list = byLesson.get(n) || [];
+      const first = list[0] || null;
+      const sectionCount = list.reduce((sum, a) => sum + Math.max(1, a.section_titles.length), 0);
+      const allCleared = list.length > 0 && list.every((a) => (
+        a.stage_status.stage1_cleared && a.stage_status.stage2_cleared && a.stage_status.stage3_cleared
+      ));
       lessonSlots.push({
         lesson_no: n,
-        occupied: Boolean(match),
-        article_id: match?.id || null,
-        title: match?.title || null,
-        stage_status: match?.stage_status || null,
+        occupied: list.length > 0,
+        article_count: list.length,
+        section_count: sectionCount,
+        article_id: first?.id || null,
+        title: first?.title || null,
+        titles: list.map((a) => a.title),
+        stage_status: first?.stage_status || null,
+        all_cleared: allCleared,
+        articles: list.map((a) => ({
+          id: a.id,
+          title: a.title,
+          section_titles: a.section_titles,
+          sentence_count: a.sentence_count,
+          stage_status: a.stage_status,
+        })),
       });
     }
 
@@ -352,6 +409,17 @@ export function createArticleService({ db, content, llm = null, logger = null, r
       FROM article_quiz_runs WHERE article_id = ? ORDER BY created_at DESC LIMIT 10
     `).all(row.id);
 
+    const siblingRows = row.lesson_no !== null && row.lesson_no !== undefined
+      ? db.prepare('SELECT * FROM article_analyses WHERE lesson_no = ? ORDER BY created_at ASC').all(Number(row.lesson_no))
+      : [];
+    const lessonSiblings = siblingRows.map(summarizeRow).map((s) => ({
+      id: s.id,
+      title: s.title,
+      section_titles: s.section_titles,
+      sentence_count: s.sentence_count,
+      stage_status: s.stage_status,
+    }));
+
     const vocabList = (Array.isArray(analysis.vocab_list) ? analysis.vocab_list : []).map((v) => ({
       ...v,
       custom_word_id: customWordIdFor(v.lemma || v.surface),
@@ -362,6 +430,7 @@ export function createArticleService({ db, content, llm = null, logger = null, r
       ...summarizeRow(row),
       raw_text: row.raw_text,
       pinned_sentences: Array.isArray(pinned) ? pinned.map((n) => Number(n)) : [],
+      lesson_siblings: lessonSiblings,
       stage_status: {
         stage1_cleared: Boolean(stageStatus.stage1_cleared),
         stage2_cleared: Boolean(stageStatus.stage2_cleared),
@@ -451,12 +520,62 @@ export function createArticleService({ db, content, llm = null, logger = null, r
     title = '',
     lessonNo = null,
     rawText = '',
+    sectionsInput = null,
     sourceType = 'text',
     requestId,
   } = {}) {
-    const cleanText = truncate(String(rawText || '').trim(), 15000);
+    const structuredEntries = Array.isArray(sectionsInput)
+      ? sectionsInput
+        .map((entry) => ({
+          title: truncate(String(entry?.title || '').trim(), 80),
+          raw_text: String(entry?.raw_text || '').trim(),
+        }))
+        .filter((entry) => entry.raw_text.length >= 4)
+      : [];
+
+    let cleanText = '';
+    let sections = [];
+    let sentences = [];
+
+    if (structuredEntries.length) {
+      const combinedParts = [];
+      for (const entry of structuredEntries) {
+        const sub = splitArticleText(entry.raw_text);
+        if (!sub.sentences.length) continue;
+        combinedParts.push(entry.title ? `${entry.title}\n${entry.raw_text}` : entry.raw_text);
+        for (const s of sub.sentences) {
+          if (sentences.length >= MAX_SENTENCES) break;
+          const idx = sentences.length + 1;
+          const secName = entry.title || s.section || '';
+          sentences.push({
+            ...s,
+            index: idx,
+            section: secName,
+          });
+          if (secName) {
+            const lastSec = sections[sections.length - 1];
+            if (!lastSec || lastSec.title !== secName) {
+              sections.push({ title: secName, start_index: idx, end_index: idx });
+            } else {
+              lastSec.end_index = idx;
+            }
+          }
+        }
+      }
+      cleanText = truncate(combinedParts.join('\n\n'), 15000);
+    } else {
+      cleanText = truncate(String(rawText || '').trim(), 15000);
+      if (cleanText.length < 6) {
+        throw Object.assign(new Error('article_text_too_short'), { status: 400 });
+      }
+      ({ sections, sentences } = splitArticleText(cleanText));
+    }
+
     if (cleanText.length < 6) {
       throw Object.assign(new Error('article_text_too_short'), { status: 400 });
+    }
+    if (!sentences.length) {
+      throw Object.assign(new Error('article_no_sentences'), { status: 400 });
     }
     if (!llm?.available?.()) {
       throw Object.assign(new Error('llm_unavailable'), { status: 503 });
@@ -466,14 +585,10 @@ export function createArticleService({ db, content, llm = null, logger = null, r
       ? Math.round(Number(lessonNo))
       : null;
 
-    const { sections, sentences } = splitArticleText(cleanText);
-    if (!sentences.length) {
-      throw Object.assign(new Error('article_no_sentences'), { status: 400 });
-    }
-
+    const autoSectionLabel = sections.map((s) => s.title).filter(Boolean).slice(0, 3).join(' / ');
     const cleanTitle = truncate(
       String(title || '').trim()
-      || (parsedLesson ? `第 ${parsedLesson} 课 · ${sections[0]?.title || '课文精读'}` : (sections[0]?.title || sentences[0].fr.slice(0, 32))),
+      || (parsedLesson ? `第 ${parsedLesson} 课 · ${autoSectionLabel || '课文精读'}` : (autoSectionLabel || sentences[0].fr.slice(0, 32))),
       120,
     );
 

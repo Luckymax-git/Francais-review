@@ -18,6 +18,7 @@ const FORBIDDEN_PATH_PATTERNS = [
   { re: /(^|\/)[^/]+\.db($|-wal$|-shm$|\.backup)/i, reason: 'SQLite 数据库或备份文件' },
   { re: /(^|\/)\.master\.key$/i, reason: '本地加密主密钥文件' },
   { re: /(^|\/)\.env($|\.)/i, reason: '环境变量密钥文件 (.env)' },
+  { re: /(^|\/)password\.txt$/i, reason: '明文账密文件 (password.txt)' },
   { re: /\.(keystore|jks|p12|mobileprovision)$/i, reason: '移动端签名密钥文件' },
   { re: /(^|\/)\.tts-venv(\/|$)/i, reason: '本地 Python TTS 虚拟环境' },
   { re: /(^|\/)tts_models(\/|$)/i, reason: '大型本地语音模型目录' },

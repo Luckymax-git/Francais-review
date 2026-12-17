@@ -1018,6 +1018,7 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
         title: body.title || '',
         lessonNo: body.lesson_no ?? null,
         rawText: body.raw_text || '',
+        sectionsInput: Array.isArray(body.sections) ? body.sections : null,
         sourceType: body.source_type || 'text',
         requestId,
       }));

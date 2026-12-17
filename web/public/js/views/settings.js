@@ -9,6 +9,7 @@ import {
 export class SettingsView {
   constructor(ctx) {
     this.ctx = ctx;
+    this.cache = ctx.cache.settings ||= { tab: 'all' };
     this.container = null;
     this.busy = false;
     this.voiceDropdown = null;
@@ -299,7 +300,7 @@ export class SettingsView {
       ? `已配置 · ${source === 'settings' ? '设置页保存' : '环境变量'}${hint ? ` · ${hint}` : ''} · ${modelName}`
       : `未配置 · ${modelName}${isDeepSeek ? '（文本 / 听写打字批改 / 容灾）' : '（文本 + 听写手写拍照识别）'}`;
 
-    return el('div', { style: isDeepSeek ? 'margin-top:16px;padding-top:16px;border-top:1px solid var(--border-soft, rgba(128,128,128,0.18))' : '' },
+    return el('div', { style: isDeepSeek ? 'margin-top:16px;padding-top:16px;border-top:1px solid var(--line)' : '' },
       el('div', { class: 'field-row' },
         el('div', {},
           el('div', { class: 'field-label' }, label),
@@ -404,13 +405,31 @@ export class SettingsView {
       })
       : null;
 
-    const body = el('div', { class: 'page' },
-      pageHead({
-        eyebrow: '设置',
-        title: '学习设置',
-      }),
+    const activeTab = this.cache.tab || 'all';
+    const showGroup = (group) => activeTab === 'all' || activeTab === group;
+    const TAB_OPTIONS = [
+      ['all', '全部设置'],
+      ['schedule', '学习与排期'],
+      ['audio', '语音与输入'],
+      ['lessons', '课程解锁'],
+      ['ai', 'AI 与密钥'],
+      ['data', '数据与诊断'],
+    ];
 
-      el('section', { class: 'card settings-section' },
+    const categoryBar = el('div', { class: 'session-bar' },
+      el('div', { class: 'segmented-tabs', role: 'tablist', 'aria-label': '设置分组筛选' },
+        ...TAB_OPTIONS.map(([key, label]) => el('button', {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(activeTab === key),
+          class: `segmented-tab ${activeTab === key ? 'active' : ''}`,
+          onclick: () => { this.cache.tab = key; this.render(); },
+        }, label)),
+      ),
+    );
+
+    const sectionsList = [
+      showGroup('schedule') ? el('section', { class: 'card settings-section' },
         el('h2', { class: 'section-title' }, '每日目标与记忆调度'),
         this.numberField({ key: 'daily_new_limit', label: '每日新词软目标', desc: '建议 5–40（达标不拦截继续学习与课后摸底）', min: 1, max: 100 }),
         this.numberField({ key: 'daily_review_limit', label: '每日复习目标', min: 1, max: 300 }),
@@ -457,9 +476,9 @@ export class SettingsView {
             el('span', { dataset: { settingLabel: 'review_known_lessons' } }, s.review_known_lessons ? '已开启' : '已关闭'),
           ),
         ),
-      ),
+      ) : null,
 
-      el('section', { class: 'card settings-section' },
+      showGroup('audio') ? el('section', { class: 'card settings-section' },
         el('h2', { class: 'section-title' }, '语音与输入'),
         el('p', { class: 'section-desc' },
           tts.available
@@ -524,14 +543,14 @@ export class SettingsView {
             el('span', { dataset: { settingLabel: 'type_to_confirm' } }, s.type_to_confirm !== false ? '已开启' : '已关闭'),
           ),
         ),
-      ),
+      ) : null,
 
-      el('section', { class: 'card settings-section' },
+      showGroup('lessons') ? el('section', { class: 'card settings-section' },
         el('h2', { class: 'section-title' }, '课程解锁'),
         this.lessons(),
-      ),
+      ) : null,
 
-      el('section', { class: 'card settings-section' },
+      showGroup('ai') ? el('section', { class: 'card settings-section' },
         el('h2', { class: 'section-title' }, 'AI 与 API Key（Gemini / DeepSeek）'),
         el('p', { class: 'section-desc' },
           !llm.has_key
@@ -574,9 +593,9 @@ export class SettingsView {
         ),
         llm.privacy ? el('div', { class: 'prompt-hint', style: 'margin-top:14px' },
           el('span', {}, llm.privacy)) : null,
-      ),
+      ) : null,
 
-      el('section', { class: 'card settings-section' },
+      showGroup('data') ? el('section', { class: 'card settings-section' },
         el('h2', { class: 'section-title' }, '数据'),
         el('div', { class: 'field-row' },
           el('div', {},
@@ -604,9 +623,9 @@ export class SettingsView {
           el('button', { class: 'btn btn-danger', type: 'button', onclick: () => this.resetProgress() },
             el('span', { html: icon('trash', 16) }), '重置进度'),
         ),
-      ),
+      ) : null,
 
-      el('section', { class: 'card settings-section' },
+      showGroup('data') ? el('section', { class: 'card settings-section' },
         el('h2', { class: 'section-title' }, '开发者选项'),
         el('div', { class: 'field-row' },
           el('div', {},
@@ -631,10 +650,19 @@ export class SettingsView {
           ),
           el('a', { class: 'btn btn-sm', href: '?debug=1' }, '打开调试页'),
         ),
-      ),
+      ) : null,
 
-      this.accessTokenSection(),
-      this.errorDiagnosticsSection(),
+      showGroup('data') ? this.accessTokenSection() : null,
+      showGroup('data') ? this.errorDiagnosticsSection() : null,
+    ].filter(Boolean);
+
+    const body = el('div', { class: 'page' },
+      pageHead({
+        eyebrow: '设置',
+        title: '学习设置',
+      }),
+      categoryBar,
+      ...sectionsList,
     );
 
     this.container.replaceChildren(body);

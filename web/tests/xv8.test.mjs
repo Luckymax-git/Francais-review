@@ -447,7 +447,7 @@ test('软目标不拦截学新词：目标达成后 new 模式仍按词数排题
       INSERT INTO user_word_state (word_id, stage, known, srs_enabled, introduced_at, introduced_on, updated_at)
       VALUES (?, 0, 1, 1, ?, ?, ?)
       ON CONFLICT(word_id) DO UPDATE SET introduced_at = excluded.introduced_at, introduced_on = excluded.introduced_on
-    `).run(anyWord.id, nowIso, nowIso.slice(0, 10), nowIso);
+    `).run(anyWord.id, nowIso, localDate(new Date()), nowIso);
     const start = env.services.startWords({ requestId: 'soft', mode: 'new', words: 5 });
     assert.equal(start.meta.goal_met, true, '前置：当日目标已达成');
     assert.ok(start.total > 0, '目标达成后学新词仍应可开始');

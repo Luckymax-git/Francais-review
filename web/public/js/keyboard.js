@@ -36,9 +36,10 @@ export function attachSoftKeyboard(input, { label = '法语字符', shortcutsEna
     type: 'button',
     'aria-expanded': 'false',
     'aria-controls': panelId,
+    title: '展开或收起法语虚拟重音键盘',
   },
-  el('span', { html: icon('keyboard', 16), 'aria-hidden': 'true' }),
-  el('span', {}, label));
+  el('span', { html: icon('keyboard', 15), 'aria-hidden': 'true' }),
+  el('span', {}, label === 'à ç é 字符' ? 'Clavier' : label));
 
   function insertAtCursor(text) {
     const start = input.selectionStart ?? input.value.length;

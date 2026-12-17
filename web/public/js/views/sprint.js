@@ -182,11 +182,14 @@ export class SprintView {
       const selected = this.cache.preset === p.key;
       return el('button', {
         type: 'button',
-        class: `sprint-preset-btn${selected ? ' selected' : ''}`,
+        class: `deck-card ${selected ? 'is-selected' : ''}`,
         onclick: () => { this.cache.preset = p.key; this.renderSetup(); },
       },
-      el('div', { class: 'sprint-preset-title' }, p.title),
-      el('div', { class: 'tiny muted' }, p.desc));
+      el('div', { class: 'deck-card-head' },
+        el('div', { class: 'deck-card-title' }, p.title),
+        selected ? el('span', { class: 'badge badge-l1' }, '已选 ✓') : null,
+      ),
+      el('div', { class: 'tiny muted', style: 'line-height:1.55' }, p.desc));
     });
 
     const togglePill = (label, active, onClick) => el('button', {
@@ -207,16 +210,17 @@ export class SprintView {
       }, startBtn),
     }, el('span', { html: icon('play', 18), 'aria-hidden': 'true' }), '立即开始微冲刺');
 
-    const body = el('div', { class: 'page' },
+    const body = el('div', { class: 'page stack' },
       pageHead({
         eyebrow: '碎片化微冲刺',
         title: '见缝插针练一局',
         sub: `当前到期：主课词汇 ${dueWords} · 动词卡片 ${dueVerbs}`,
+        actions: renderEnergyBar(sprintMeta.done_today, sprintMeta.goal),
       }),
       el('section', { class: 'card' },
-        renderEnergyBar(sprintMeta.done_today, sprintMeta.goal),
-        el('div', { class: 'sprint-presets', style: 'margin-top:14px' }, ...presetCards),
-        el('div', { class: 'pill-strip', style: 'margin-top:14px' },
+        el('div', { class: 'eyebrow' }, '选择微冲刺时长与题量'),
+        el('div', { class: 'deck-grid', style: 'margin-top:10px' }, ...presetCards),
+        el('div', { class: 'pill-strip', style: 'margin-top:16px' },
           togglePill(this.cache.silent ? '通勤静音：开（纯点击）' : '通勤静音：关', this.cache.silent, () => {
             this.cache.silent = !this.cache.silent;
             this.renderSetup();
@@ -230,9 +234,9 @@ export class SprintView {
             this.renderSetup();
           }),
         ),
-        el('div', { class: 'row', style: 'margin-top:18px' },
+        el('div', { class: 'row-between', style: 'margin-top:20px;gap:12px;flex-wrap:wrap' },
+          el('a', { class: 'btn btn-quiet', href: '#/words' }, '← 返回单词主页'),
           startBtn,
-          el('a', { class: 'btn btn-quiet', href: '#/words' }, '返回单词页'),
         ),
       ),
     );
@@ -302,15 +306,17 @@ export class SprintView {
     const isVerb = item.kind === 'verb';
     const isSilent = Boolean(this.sprint.silent);
 
-    const head = el('div', { class: 'session-head' },
-      el('div', { class: 'progress-track', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(total), 'aria-valuenow': String(done) },
-        el('div', { class: 'progress-fill', style: `width:${pct(done, total)}%` }),
+    const head = el('div', { class: 'session-bar' },
+      el('div', { class: 'session-bar-progress' },
+        el('div', { class: 'progress-track', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(total), 'aria-valuenow': String(done) },
+          el('div', { class: 'progress-fill', style: `width:${pct(done, total)}%` }),
+        ),
+        el('div', { class: 'session-count mono' }, `${done} / ${total}`),
       ),
-      el('div', { class: 'session-count' }, `${done} / ${total}`),
       el('button', {
         class: 'btn btn-quiet btn-sm', type: 'button',
         onclick: () => this.abandonSprint(),
-      }, '结束微冲刺'),
+      }, '← 结束微冲刺'),
     );
 
     const meta = el('div', { class: 'question-meta' },
@@ -697,7 +703,7 @@ export class SprintView {
   renderSummary() {
     const s = this.summary || { answered: 0, correct: 0, accuracy: 0, words_answered: 0, verbs_answered: 0, retries_used: 0 };
     const daily = this.sprint?.daily_sprints || this.ctx.state.bootstrap?.sprint || { done_today: 1, goal: 4 };
-    const body = el('div', { class: 'page' },
+    const body = el('div', { class: 'page stack' },
       pageHead({
         eyebrow: '微冲刺完成',
         title: '这一小段完成得很漂亮！',
@@ -706,9 +712,9 @@ export class SprintView {
       el('div', { class: 'card' },
         renderEnergyBar(daily.done_today, daily.goal),
         el('div', { class: 'stat-grid', style: 'margin-top:16px' },
-          el('div', { class: 'stat' }, el('div', { class: 'stat-value' }, s.answered), el('div', { class: 'stat-label' }, '完成题数')),
-          el('div', { class: 'stat ok' }, el('div', { class: 'stat-value' }, s.correct), el('div', { class: 'stat-label' }, '答对')),
-          el('div', { class: 'stat accent' }, el('div', { class: 'stat-value' }, `${s.accuracy}%`), el('div', { class: 'stat-label' }, '正确率')),
+          el('div', { class: 'stat' }, el('div', { class: 'stat-value mono' }, s.answered), el('div', { class: 'stat-label' }, '完成题数')),
+          el('div', { class: 'stat ok' }, el('div', { class: 'stat-value mono' }, s.correct), el('div', { class: 'stat-label' }, '答对')),
+          el('div', { class: 'stat accent' }, el('div', { class: 'stat-value mono' }, `${s.accuracy}%`), el('div', { class: 'stat-label' }, '正确率')),
         ),
         el('div', { class: 'row', style: 'margin-top:18px' },
           el('button', {

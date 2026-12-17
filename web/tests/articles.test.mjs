@@ -274,3 +274,54 @@ test('三关闯关状态机：生词全拼+回队、原句挖空、重点生句�
     tmpDb2.close();
   });
 });
+
+test('支持同一课多篇文章与多小标题（空行感叹/问句标题、## 标题与 sectionsInput）', async () => {
+  const multiParsed = splitArticleText([
+    'Souriez, vous êtes filmés !',
+    '- Bonjour, vous êtes dans une émission.',
+    '',
+    'L’heure des paparazzis',
+    'Aujourd’hui tout le monde a un téléphone.',
+    '',
+    '## Secret entre copines',
+    'Tu sais ce qui s’est passé hier ?',
+  ].join('\n'));
+
+  assert.deepEqual(
+    multiParsed.sections.map((s) => s.title),
+    ['Souriez, vous êtes filmés !', 'L’heure des paparazzis', 'Secret entre copines'],
+  );
+  assert.equal(multiParsed.sentences.length, 3);
+  assert.equal(multiParsed.sentences[0].section, 'Souriez, vous êtes filmés !');
+  assert.equal(multiParsed.sentences[2].section, 'Secret entre copines');
+
+  await withTempEnv({ llmMock: '1' }, async ({ articles }) => {
+    const a1 = await articles.createArticle({
+      lessonNo: 10,
+      title: '第 10 课 · Souriez & Paparazzis',
+      sectionsInput: [
+        { title: 'Souriez, vous êtes filmés !', raw_text: 'Regardez la caméra.\nSouriez maintenant.' },
+        { title: 'L’heure des paparazzis', raw_text: 'Les photos circulent vite.' },
+      ],
+    });
+    assert.deepEqual(a1.section_titles, ['Souriez, vous êtes filmés !', 'L’heure des paparazzis']);
+    assert.equal(a1.analysis.sentences.length, 3);
+
+    const a2 = await articles.createArticle({
+      lessonNo: 10,
+      title: '第 10 课 · Secret entre copines',
+      rawText: 'Secret entre copines\nÉcoute bien mon secret.',
+    });
+
+    const listed = articles.listArticles();
+    const slot10 = listed.lesson_slots.find((s) => s.lesson_no === 10);
+    assert.equal(slot10.occupied, true);
+    assert.equal(slot10.article_count, 2);
+    assert.equal(slot10.section_count, 3);
+    assert.equal(slot10.articles.length, 2);
+
+    const detailA1 = articles.getArticle(a1.id);
+    assert.equal(detailA1.lesson_siblings.length, 2);
+    assert.deepEqual(detailA1.lesson_siblings.map((s) => s.id), [a1.id, a2.id]);
+  });
+});

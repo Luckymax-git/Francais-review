@@ -46,6 +46,8 @@ export class DrillView {
       lessonId: 98,
       catalog: null,
       selectedCategory: 'all',
+      catFilter: 'all', // all | uncleared | cleared
+      catSearch: '',
       batchCount: 12,
       onlyUncleared: true,
       sessionId: null,
@@ -418,88 +420,158 @@ export class DrillView {
       : (allCategories.find((c) => c.name === selectedCat) || { name: selectedCat, total: 0, cleared: 0, uncleared: 0 });
     const countChoices = [10, 12, 15];
 
-    const lockBanner = el('div', { class: 'card card-tight drill-lock-banner' },
-      el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;align-items:center' },
-        el('div', { class: 'row', style: 'gap:10px;align-items:center' },
-          el('span', { class: 'badge badge-l3', html: `${icon('lock', 14)} 已脱离常规 SRS` }),
-          el('span', { class: 'muted tiny' }, catalog.l98_lock_reason || '第 98 课已统一移入「活动 · 词汇速背」分类模式，不与常规课程混背'),
-        ),
-        el('span', { class: 'badge badge-ok' }, '无记忆曲线 · 强效听写过关模式'),
-      ),
-    );
-
     const rulesCard = el('div', { class: 'card card-tight' },
-      el('div', { class: 'eyebrow' }, '背诵流程（3 步极速通关）'),
-      el('div', { class: 'drill-steps-grid', style: 'margin-top:10px' },
+      el('div', { class: 'eyebrow' }, '两阶段无曲线速通规则'),
+      el('div', { class: 'drill-steps-grid', style: 'margin-top:8px' },
         el('div', { class: 'drill-step-chip' },
           el('strong', {}, '0. 词表先览 + 预生成音频'),
-          el('p', { class: 'muted tiny' }, '一次展示 10–15 词及中文释义，后台并发合成全部法语+中文音频。'),
+          el('p', { class: 'muted tiny' }, '展示 10–15 词及中文释义，后台并发合成法语+中文音频。'),
         ),
         el('div', { class: 'drill-step-chip' },
-          el('strong', {}, '1. 第 1 阶段 · 听法语对 2 次'),
-          el('p', { class: 'muted tiny' }, '仅播法语读音默写法语；每个词累计对满 2 次即自动升级。'),
+          el('strong', {}, '1. 阶段一 · 听法语对 2 次'),
+          el('p', { class: 'muted tiny' }, '仅播法语读音默写法语；每词对满 2 次自动升级。'),
         ),
         el('div', { class: 'drill-step-chip' },
-          el('strong', {}, '2. 第 2 阶段 · 双方向 + 连对 5 题'),
-          el('p', { class: 'muted tiny' }, '随机听中文默法语或听法语默中文（支持无声调全拼）；每词双方向各对 1 次且二阶段连对满 5 题方通关，错题重置该词双方向。'),
+          el('strong', {}, '2. 阶段二 · 双方向 + 连对 5 题'),
+          el('p', { class: 'muted tiny' }, '中→法拼写 + 法→中（支持无声调全拼），双方向均对且连对 5 题通关。'),
         ),
       ),
     );
 
-    const ruleDesc = '判分规则：名词（住所/家具/电器/衣物/生活物品等）必带正确冠词；9 个变位颜色写全阴阳性；楼层定位、方位介词与花纹材质按短语原样拼写；所有重音严格判错。';
+    const ruleDesc = '判分：名词必带冠词；9 个变位颜色写全阴阳性；楼层、方位介词与花纹材质按短语原样拼写；重音严格判错。';
 
-    const pickerCard = el('div', { class: 'card drill-picker-card' },
+    const launchCard = el('section', { class: 'card drill-launch-bar', 'aria-label': '快速开始速背' },
       el('div', { class: 'row-between', style: 'gap:12px;flex-wrap:wrap;align-items:flex-start' },
         el('div', {},
-          el('div', { class: 'eyebrow' }, `第 98 课统一小分类词库（共 ${allCategories.length} 个小分类）`),
-          el('h2', { style: 'font-size:20px;margin-top:4px' },
+          el('div', { class: 'eyebrow' }, `当前已选分类 · 共 ${allCategories.length} 个小分类`),
+          el('h2', { class: 'section-title', style: 'margin-top:2px;font-size:21px' },
             `${catMeta.name} · 总 ${catMeta.total} 词（已过关 ${catMeta.cleared} · 剩余 ${catMeta.uncleared}）`),
-          el('p', { class: 'muted tiny', style: 'margin-top:6px' }, ruleDesc),
+          el('p', { class: 'muted tiny', style: 'margin-top:4px' }, ruleDesc),
         ),
         el('button', {
-          class: 'btn btn-quiet',
+          class: 'btn btn-quiet btn-sm',
           type: 'button',
           onclick: () => this.handleResetProgress(),
         }, '重置本分类记录'),
       ),
-      el('div', { class: 'pill-strip', role: 'group', 'aria-label': '选择词汇分类', style: 'margin-top:14px' },
-        el('button', {
-          type: 'button',
-          class: `pill-btn ${selectedCat === 'all' ? 'active' : ''}`,
-          onclick: () => { this.cache.selectedCategory = 'all'; this.renderDashboard(); },
-        }, `全部（${catalog.cleared_total}/${catalog.total}）`),
-        ...allCategories.map((c) => el('button', {
-          type: 'button',
-          class: `pill-btn ${selectedCat === c.name ? 'active' : ''}`,
-          onclick: () => { this.cache.selectedCategory = c.name; this.renderDashboard(); },
-        }, `${c.name}（${c.cleared}/${c.total}）`)),
-      ),
-      el('div', { class: 'row', style: 'gap:12px;flex-wrap:wrap;align-items:center;margin-top:14px' },
-        el('span', { class: 'muted tiny' }, '每组词数：'),
-        el('div', { class: 'pill-strip', role: 'group', 'aria-label': '每组词数' },
-          ...countChoices.map((n) => el('button', {
+      el('div', { class: 'row-between', style: 'gap:12px;flex-wrap:wrap;align-items:center' },
+        el('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;align-items:center' },
+          el('span', { class: 'muted tiny' }, '每组：'),
+          el('div', { class: 'segmented-tabs', role: 'group', 'aria-label': '每组词数' },
+            ...countChoices.map((n) => el('button', {
+              type: 'button',
+              class: `segmented-tab ${Number(this.cache.batchCount) === n ? 'active' : ''}`,
+              onclick: () => { this.cache.batchCount = n; this.renderDashboard(); },
+            }, `${n} 词`)),
+          ),
+          el('button', {
             type: 'button',
-            class: `pill-btn ${Number(this.cache.batchCount) === n ? 'active' : ''}`,
-            onclick: () => { this.cache.batchCount = n; this.renderDashboard(); },
-          }, `${n} 词`)),
+            class: `pill-btn ${this.cache.onlyUncleared ? 'active' : ''}`,
+            'aria-pressed': String(Boolean(this.cache.onlyUncleared)),
+            onclick: () => { this.cache.onlyUncleared = !this.cache.onlyUncleared; this.renderDashboard(); },
+          }, this.cache.onlyUncleared ? '优先未过关词 ✓' : '全部随机抽取'),
         ),
-        el('button', {
-          type: 'button',
-          class: `pill-btn ${this.cache.onlyUncleared ? 'active' : ''}`,
-          'aria-pressed': String(Boolean(this.cache.onlyUncleared)),
-          onclick: () => { this.cache.onlyUncleared = !this.cache.onlyUncleared; this.renderDashboard(); },
-        }, this.cache.onlyUncleared ? '优先未过关词 ✓' : '全部随机抽取'),
+        el('div', { class: 'row', style: 'gap:10px;align-items:center' },
+          catMeta.uncleared === 0 && catMeta.total > 0
+            ? el('span', { class: 'badge badge-ok' }, '本分类已清零 ✓')
+            : null,
+          el('button', {
+            class: 'btn btn-primary btn-lg',
+            type: 'button',
+            onclick: (e) => this.startNewSession({ triggerBtn: e.currentTarget }),
+          }, el('span', { html: icon('play', 17), 'aria-hidden': 'true' }), `开始速背「${catMeta.name}」`),
+        ),
       ),
-      el('div', { class: 'row', style: 'margin-top:18px;gap:12px;flex-wrap:wrap;align-items:center' },
-        el('button', {
-          class: 'btn btn-primary btn-lg',
-          type: 'button',
-          onclick: (e) => this.startNewSession({ triggerBtn: e.currentTarget }),
-        }, `开始速背「${catMeta.name}」`),
-        catMeta.uncleared === 0 && catMeta.total > 0
-          ? el('span', { class: 'badge badge-ok' }, '本分类全部词已过关！点击仍可整组随机重刷')
-          : null,
+    );
+
+    const searchQ = String(this.cache.catSearch || '').trim().toLowerCase();
+    const catFilter = this.cache.catFilter || 'all';
+    const filteredCategories = allCategories.filter((c) => {
+      if (catFilter === 'uncleared' && c.cleared >= c.total) return false;
+      if (catFilter === 'cleared' && c.cleared < c.total) return false;
+      if (searchQ && !c.name.toLowerCase().includes(searchQ)) return false;
+      return true;
+    });
+
+    const allCardPct = catalog.total > 0 ? Math.min(100, Math.round((catalog.cleared_total / catalog.total) * 100)) : 0;
+    const deckCards = [];
+    if (!searchQ && catFilter === 'all') {
+      deckCards.push(el('button', {
+        type: 'button',
+        class: `deck-card ${selectedCat === 'all' ? 'is-selected' : ''}`,
+        onclick: () => { this.cache.selectedCategory = 'all'; this.renderDashboard(); },
+      },
+      el('div', { class: 'deck-card-head' },
+        el('div', { class: 'deck-card-title' }, '全部小分类合集'),
+        el('span', { class: `badge ${selectedCat === 'all' ? 'badge-l1' : ''}` }, selectedCat === 'all' ? '已选 ✓' : '全库'),
       ),
+      el('div', {},
+        el('div', { class: 'deck-card-meta', style: 'margin-bottom:6px' },
+          el('span', {}, `${catalog.cleared_total}/${catalog.total} 词`),
+          el('span', {}, `${allCardPct}%`),
+        ),
+        el('div', { class: 'deck-bar' }, el('span', { style: `width:${allCardPct}%` })),
+      )));
+    }
+    for (const c of filteredCategories) {
+      const done = c.total > 0 && c.cleared >= c.total;
+      const pctVal = c.total > 0 ? Math.min(100, Math.round((c.cleared / c.total) * 100)) : 0;
+      const isSel = selectedCat === c.name;
+      deckCards.push(el('button', {
+        type: 'button',
+        class: `deck-card ${done ? 'is-sage' : ''} ${isSel ? 'is-selected' : ''}`.trim(),
+        onclick: () => { this.cache.selectedCategory = c.name; this.renderDashboard(); },
+      },
+      el('div', { class: 'deck-card-head' },
+        el('div', { class: 'deck-card-title', style: 'font-size:15.5px' }, c.name),
+        isSel
+          ? el('span', { class: 'badge badge-l1' }, '已选 ✓')
+          : (done ? el('span', { class: 'badge badge-ok' }, '✓') : null),
+      ),
+      el('div', {},
+        el('div', { class: 'deck-card-meta', style: 'margin-bottom:6px' },
+          el('span', {}, `${c.cleared}/${c.total} 词`),
+          el('span', {}, `${pctVal}%`),
+        ),
+        el('div', { class: 'deck-bar' }, el('span', { style: `width:${pctVal}%` })),
+      )));
+    }
+
+    const searchInput = el('input', {
+      type: 'search',
+      class: 'text-input',
+      placeholder: '搜索小分类（如：颜色、客厅、方位、衣物）…',
+      value: this.cache.catSearch || '',
+      oninput: (e) => {
+        this.cache.catSearch = e.target.value;
+        this.renderDashboard();
+      },
+    });
+
+    const deckSection = el('section', { class: 'card stack', 'aria-label': '选择第 98 课分类牌组' },
+      el('div', { class: 'drill-filter-row' },
+        el('div', { class: 'segmented-tabs', role: 'group', 'aria-label': '分类完成度筛选' },
+          el('button', {
+            type: 'button',
+            class: `segmented-tab ${catFilter === 'all' ? 'active' : ''}`,
+            onclick: () => { this.cache.catFilter = 'all'; this.renderDashboard(); },
+          }, `全部 (${allCategories.length})`),
+          el('button', {
+            type: 'button',
+            class: `segmented-tab ${catFilter === 'uncleared' ? 'active' : ''}`,
+            onclick: () => { this.cache.catFilter = 'uncleared'; this.renderDashboard(); },
+          }, '未清零'),
+          el('button', {
+            type: 'button',
+            class: `segmented-tab ${catFilter === 'cleared' ? 'active' : ''}`,
+            onclick: () => { this.cache.catFilter = 'cleared'; this.renderDashboard(); },
+          }, '已通关'),
+        ),
+        searchInput,
+      ),
+      deckCards.length
+        ? el('div', { class: 'deck-grid' }, ...deckCards)
+        : el('p', { class: 'muted tiny' }, '没有匹配该筛选条件的小分类。'),
     );
 
     const previewTable = el('details', { class: 'card card-tight' },
@@ -519,15 +591,16 @@ export class DrillView {
       ),
     );
 
-    const page = el('div', { class: 'page' },
+    const page = el('div', { class: 'page stack' },
       this.backBar(),
       pageHead({
-        eyebrow: '活动 · 词汇速背',
-        title: `第 ${lid} 课词汇速背`,
-        sub: '无记忆曲线 · 展示预热 + 两阶段中法听写默写',
+        eyebrow: '活动 · 第 98 课词汇速背',
+        title: `第 ${lid} 课分类速背`,
+        sub: '脱离常规记忆曲线，两阶段中法听写速通（法译中支持无声调全拼免切输入法）',
+        actions: el('span', { class: 'badge badge-ok mono' }, `总过关 ${catalog.cleared_total}/${catalog.total}`),
       }),
-      lockBanner,
-      pickerCard,
+      launchCard,
+      deckSection,
       rulesCard,
       previewTable,
     );
@@ -545,41 +618,41 @@ export class DrillView {
         : `正在后台生成中法音频：${prep.done} / ${prep.total}（可边看词表边等，或直接开始）`);
     this.prepFillNode = el('div', { class: 'progress-fill', id: 'drill-audio-bar', style: `width:${ratio}%` });
 
-    const prepCard = el('div', { class: 'card card-tight drill-prep-card' },
+    const prepCard = el('div', { class: 'session-bar', style: 'flex-direction:column;align-items:stretch;gap:8px' },
       el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;align-items:center' },
         el('div', {},
-          el('div', { class: 'eyebrow' }, `阶段 0 · 先认读本组 ${words.length} 个词`),
+          el('div', { class: 'eyebrow', style: 'margin-bottom:2px' }, `阶段 0 · 先认读本组 ${words.length} 个词`),
           this.prepStatusNode,
         ),
         el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
           el('button', {
-            class: 'btn btn-quiet',
+            class: 'btn btn-quiet btn-sm',
             type: 'button',
             onclick: () => {
               stopActiveAudio();
               this.cache.phase = 'dashboard';
               this.renderDashboard();
             },
-          }, '重选分类'),
+          }, '← 重选分类'),
           el('button', {
-            class: 'btn btn-primary',
+            class: 'btn btn-primary btn-sm',
             type: 'button',
             onclick: (e) => this.enterDictation(e.currentTarget),
           }, '记好了，进入第 1 阶段听写 →'),
         ),
       ),
-      el('div', { class: 'progress-track', style: 'margin-top:10px' }, this.prepFillNode),
+      el('div', { class: 'progress-track' }, this.prepFillNode),
     );
 
     const cards = el('div', { class: 'drill-word-grid' },
       ...words.map((w, idx) => el('div', { class: 'card card-tight drill-word-card' },
-        el('div', { class: 'row-between', style: 'gap:8px;align-items:flex-start' },
-          el('div', {},
+        el('div', { class: 'row-between', style: 'gap:8px;align-items:flex-start;flex-wrap:nowrap' },
+          el('div', { style: 'flex:1;min-width:0' },
             el('div', { class: 'tiny muted' }, `#${idx + 1} · ${w.category} · ${w.sub_group}`),
             el('div', { class: 'drill-word-fr', lang: 'fr' }, w.answer_display),
             el('div', { class: 'drill-word-zh' }, w.sense_zh),
           ),
-          el('div', { class: 'row', style: 'gap:6px' },
+          el('div', { class: 'row', style: 'gap:4px;flex:none;flex-wrap:nowrap' },
             el('button', {
               class: 'btn btn-quiet drill-mini-play',
               type: 'button',
@@ -685,43 +758,43 @@ export class DrillView {
       }),
     );
 
-    const statusCard = el('div', { class: 'card card-tight' },
+    const statusCard = el('div', { class: 'session-bar', style: 'flex-direction:column;align-items:stretch;gap:10px' },
       el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;align-items:center' },
         el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
-          stageBadge,
-          el('span', { class: 'tiny muted' }, `${q.category} · ${q.sub_group}`),
-        ),
-        el('div', { class: 'row', style: 'gap:8px;align-items:center' },
-          speedBar,
           el('button', {
-            class: 'btn btn-quiet',
+            class: 'btn btn-quiet btn-sm',
             type: 'button',
             onclick: () => {
               stopActiveAudio();
               this.cache.phase = 'preview';
               this.renderPreview();
             },
-          }, '回看词表'),
+          }, '← 回看词表'),
+          stageBadge,
+          el('span', { class: 'tiny muted' }, `${q.category} · ${q.sub_group}`),
+        ),
+        el('div', { class: 'row', style: 'gap:8px;align-items:center' },
+          speedBar,
         ),
       ),
-      el('div', { class: 'drill-dual-bars', style: 'margin-top:12px' },
+      el('div', { class: 'drill-dual-bars' },
         el('div', {},
           el('div', { class: 'row-between tiny muted', style: 'margin-bottom:4px' },
             el('span', {}, '二阶段连续不错（通关必需）'),
-            el('strong', {}, `${progress.stage2_streak} / ${progress.target_streak}`),
+            el('strong', { class: 'mono' }, `${progress.stage2_streak} / ${progress.target_streak}`),
           ),
           el('div', { class: 'progress-track' }, el('div', { class: 'progress-fill', style: `width:${streakPct}%` })),
         ),
         el('div', {},
           el('div', { class: 'row-between tiny muted', style: 'margin-bottom:4px' },
             el('span', {}, '全批二阶段双方向通关'),
-            el('strong', {}, `${progress.stage2_cleared} / ${progress.total_words} 词（方向 ${dirsDone}/${dirsTotal} · 一阶段剩 ${progress.stage1_remaining}）`),
+            el('strong', { class: 'mono' }, `${progress.stage2_cleared}/${progress.total_words} 词 · 方向 ${dirsDone}/${dirsTotal} · L1剩 ${progress.stage1_remaining}`),
           ),
           el('div', { class: 'progress-track' }, el('div', { class: 'progress-fill drill-fill-ok', style: `width:${clearedPct}%` })),
         ),
       ),
       progress.all_stage2_cleared && streakNeeded > 0
-        ? el('div', { class: 'tiny', style: 'margin-top:8px' },
+        ? el('div', { class: 'tiny' },
           el('span', { class: 'badge badge-l3' }, `全批双方向已过关，再连续答对 ${streakNeeded} 题即可通关！`),
         )
         : null,
@@ -825,7 +898,7 @@ export class DrillView {
       feedbackNode,
     );
 
-    const page = el('div', { class: 'page' },
+    const page = el('div', { class: 'page stack' },
       this.backBar(),
       statusCard,
       questionCard,

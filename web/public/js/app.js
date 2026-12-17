@@ -80,12 +80,63 @@ function updateShell() {
 
   const brandSub = document.querySelector('.brand-text small');
   if (brandSub && Array.isArray(bootstrap.lessons) && bootstrap.lessons.length) {
-    const maxLesson = Math.max(...bootstrap.lessons.map((lesson) => lesson.id));
+    const regular = bootstrap.lessons.filter((lesson) => Number(lesson.id) < 90);
+    const maxLesson = Math.max(...(regular.length ? regular : bootstrap.lessons).map((lesson) => lesson.id));
     brandSub.textContent = `新经典法语 1 · 第 1–${maxLesson} 课`;
   }
 
   document.querySelectorAll('[data-nav]').forEach((link) => {
     link.classList.toggle('active', link.dataset.nav === state.route);
+  });
+
+  const mobileTitle = document.getElementById('mobile-route-title');
+  if (mobileTitle) mobileTitle.textContent = ROUTES[state.route]?.title || '法语复习';
+}
+
+function setMobileDrawerOpen(open) {
+  const shell = document.getElementById('app-shell');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  const btn = document.getElementById('mobile-menu-btn');
+  const next = Boolean(open);
+  shell?.classList.toggle('drawer-open', next);
+  if (backdrop) backdrop.hidden = !next;
+  if (btn) btn.setAttribute('aria-expanded', String(next));
+}
+
+function initSidebarChrome() {
+  const shell = document.getElementById('app-shell');
+  const toggleBtn = document.getElementById('sidebar-toggle');
+  const mobileBtn = document.getElementById('mobile-menu-btn');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  const sidebar = document.getElementById('app-sidebar');
+
+  try {
+    const collapsed = localStorage.getItem('fr_sidebar_collapsed') === '1';
+    if (collapsed) {
+      shell?.classList.add('sidebar-collapsed');
+      toggleBtn?.setAttribute('aria-expanded', 'false');
+    }
+  } catch { /* ignore */ }
+
+  toggleBtn?.addEventListener('click', () => {
+    const collapsed = shell?.classList.toggle('sidebar-collapsed');
+    toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+    try { localStorage.setItem('fr_sidebar_collapsed', collapsed ? '1' : '0'); } catch { /* ignore */ }
+  });
+
+  mobileBtn?.addEventListener('click', () => {
+    const isOpen = shell?.classList.contains('drawer-open');
+    setMobileDrawerOpen(!isOpen);
+  });
+
+  backdrop?.addEventListener('click', () => setMobileDrawerOpen(false));
+  sidebar?.addEventListener('click', (e) => {
+    if (e.target.closest('a')) setMobileDrawerOpen(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && shell?.classList.contains('drawer-open')) {
+      setMobileDrawerOpen(false);
+    }
   });
 }
 
@@ -157,6 +208,7 @@ async function renderRoute() {
   state.routeParam = parsed.param;
   const config = ROUTES[route];
   document.title = `${config.title} · 法语复习`;
+  setMobileDrawerOpen(false);
   updateShell();
   teardownView();
   const main = document.getElementById('main');
@@ -246,4 +298,5 @@ document.addEventListener('visibilitychange', () => {
 });
 
 installGlobalErrorHooks();
+initSidebarChrome();
 boot();

@@ -41,7 +41,7 @@ const ACTIVITY_META = {
     id: 'drill',
     title: '词汇速背 · 第 98 课',
     badge: '速背',
-    shortDesc: '按小分类预览 10–15 词预生成中法音频，两阶段高强度听写通关，脱离记忆曲线。',
+    shortDesc: '按小分类预览 10–15 词预生成音频，两阶段听写通关，脱离记忆曲线。',
   },
   dictee: {
     id: 'dictee',
@@ -175,116 +175,122 @@ export class ActivitiesView {
       const target = buffer.target_buffer ?? 10;
       void target;
       const badge = bufferStatusBadge(buffer);
-      return el('article', { class: 'card activity-dir-card', 'data-activity-id': act.id },
-        el('div', { class: 'row-between' },
-          el('div', { class: 'row', style: 'gap:8px;align-items:center' },
-            el('span', { class: 'badge badge-l1' }, meta.badge),
-            el('h2', { style: 'font-size:20px;margin:0' }, act.title || meta.title),
+      return el('article', { class: 'deck-card activity-dir-card', 'data-activity-id': act.id },
+        el('div', {},
+          el('div', { class: 'deck-card-head' },
+            el('div', {},
+              el('span', { class: 'badge badge-l1' }, meta.badge),
+              el('h2', { class: 'deck-card-title', style: 'margin-top:8px' }, act.title || meta.title),
+            ),
+            el('span', { class: `badge ${badge.cls}`.trim() }, badge.label),
           ),
-          el('span', { class: `badge ${badge.cls}`.trim() }, badge.label),
+          el('p', { class: 'muted tiny', style: 'margin-top:8px;line-height:1.6' }, meta.shortDesc),
         ),
-        el('p', { class: 'muted small', style: 'margin-top:10px;line-height:1.6' }, meta.shortDesc),
-        el('div', { class: 'activity-dir-meta tiny muted', style: 'margin-top:14px' },
-          `可练 ${ready} 题`,
-        ),
-        el('div', { class: 'actions', style: 'margin-top:16px' },
-          el('span', { class: 'spacer' }),
+        el('div', { style: 'margin-top:6px' },
+          el('div', { class: 'deck-card-meta', style: 'margin-bottom:10px' },
+            el('span', {}, `可练 ${ready} 题`),
+            el('span', {}, '题库'),
+          ),
           el('button', {
-            class: 'btn btn-primary',
+            class: 'btn btn-primary btn-sm btn-block',
             type: 'button',
             onclick: () => this.openActivity(act.id),
-          },
-          el('span', { html: icon('play', 16), 'aria-hidden': 'true' }),
-          '进入练习'),
+          }, el('span', { html: icon('play', 15), 'aria-hidden': 'true' }), '进入练习'),
         ),
       );
     });
 
     const drillExtra = this.cache.extras?.drill;
     const catCount = Array.isArray(drillExtra?.categories) ? drillExtra.categories.length : 31;
-    const drillMetaText = drillExtra?.total
-      ? `第 98 课 ${drillExtra.cleared_total || 0}/${drillExtra.total} 词 · ${catCount} 个小分类`
-      : '第 98 课 409 词 · 31 个小分类';
-    cards.push(el('article', { class: 'card activity-dir-card', 'data-activity-id': 'drill' },
-      el('div', { class: 'row-between' },
-        el('div', { class: 'row', style: 'gap:8px;align-items:center' },
-          el('span', { class: 'badge badge-l2' }, ACTIVITY_META.drill.badge),
-          el('h2', { style: 'font-size:20px;margin:0' }, ACTIVITY_META.drill.title),
+    const drillCleared = drillExtra?.cleared_total || 0;
+    const drillTotal = drillExtra?.total || 409;
+    const drillPct = drillTotal > 0 ? Math.min(100, Math.round((drillCleared / drillTotal) * 100)) : 0;
+    cards.push(el('article', { class: 'deck-card is-sage activity-dir-card', 'data-activity-id': 'drill' },
+      el('div', {},
+        el('div', { class: 'deck-card-head' },
+          el('div', {},
+            el('span', { class: 'badge badge-l2' }, ACTIVITY_META.drill.badge),
+            el('h2', { class: 'deck-card-title', style: 'margin-top:8px' }, ACTIVITY_META.drill.title),
+          ),
+          el('span', { class: 'badge badge-ok' }, '分类速背'),
         ),
-        el('span', { class: 'badge badge-ok' }, '分类速背'),
+        el('p', { class: 'muted tiny', style: 'margin-top:8px;line-height:1.6' }, ACTIVITY_META.drill.shortDesc),
       ),
-      el('p', { class: 'muted small', style: 'margin-top:10px;line-height:1.6' }, ACTIVITY_META.drill.shortDesc),
-      el('div', { class: 'activity-dir-meta tiny muted', style: 'margin-top:14px' }, drillMetaText),
-      el('div', { class: 'actions', style: 'margin-top:16px' },
-        el('span', { class: 'spacer' }),
+      el('div', { style: 'margin-top:6px' },
+        el('div', { class: 'deck-card-meta', style: 'margin-bottom:6px' },
+          el('span', {}, `${catCount} 个小分类`),
+          el('span', {}, `${drillCleared}/${drillTotal} 词 (${drillPct}%)`),
+        ),
+        el('div', { class: 'deck-bar', style: 'margin-bottom:10px' }, el('span', { style: `width:${drillPct}%` })),
         el('button', {
-          class: 'btn btn-primary',
+          class: 'btn btn-primary btn-sm btn-block',
           type: 'button',
           onclick: () => this.openActivity('drill'),
-        },
-        el('span', { html: icon('play', 16), 'aria-hidden': 'true' }),
-        '进入速背'),
+        }, el('span', { html: icon('play', 15), 'aria-hidden': 'true' }), '进入速背'),
       ),
     ));
 
     const dicteeExtra = this.cache.extras?.dictee;
     const dicteeSessions = dicteeExtra?.sessions || [];
     const dicteeMetaText = dicteeExtra
-      ? `历史听写 ${dicteeSessions.length} 篇${dicteeExtra.llm_available ? '' : '（需配置 Gemini Key）'}`
-      : '支持手写拍照传图 / Ctrl+V 粘贴打分';
-    cards.push(el('article', { class: 'card activity-dir-card', 'data-activity-id': 'dictee' },
-      el('div', { class: 'row-between' },
-        el('div', { class: 'row', style: 'gap:8px;align-items:center' },
-          el('span', { class: 'badge badge-l3' }, ACTIVITY_META.dictee.badge),
-          el('h2', { style: 'font-size:20px;margin:0' }, ACTIVITY_META.dictee.title),
+      ? `历史听写 ${dicteeSessions.length} 篇${dicteeExtra.llm_available ? '' : '（需 Gemini Key）'}`
+      : '手写拍照 / Ctrl+V 打分';
+    cards.push(el('article', { class: 'deck-card activity-dir-card', 'data-activity-id': 'dictee' },
+      el('div', {},
+        el('div', { class: 'deck-card-head' },
+          el('div', {},
+            el('span', { class: 'badge badge-l3' }, ACTIVITY_META.dictee.badge),
+            el('h2', { class: 'deck-card-title', style: 'margin-top:8px' }, ACTIVITY_META.dictee.title),
+          ),
+          el('span', { class: 'badge badge-l1' }, 'Gemini 4'),
         ),
-        el('span', { class: 'badge badge-l1' }, 'Gemini 4'),
+        el('p', { class: 'muted tiny', style: 'margin-top:8px;line-height:1.6' }, ACTIVITY_META.dictee.shortDesc),
       ),
-      el('p', { class: 'muted small', style: 'margin-top:10px;line-height:1.6' }, ACTIVITY_META.dictee.shortDesc),
-      el('div', { class: 'activity-dir-meta tiny muted', style: 'margin-top:14px' }, dicteeMetaText),
-      el('div', { class: 'actions', style: 'margin-top:16px' },
-        el('span', { class: 'spacer' }),
+      el('div', { style: 'margin-top:6px' },
+        el('div', { class: 'deck-card-meta', style: 'margin-bottom:10px' },
+          el('span', {}, dicteeMetaText),
+        ),
         el('button', {
-          class: 'btn btn-primary',
+          class: 'btn btn-primary btn-sm btn-block',
           type: 'button',
           onclick: () => this.openActivity('dictee'),
-        },
-        el('span', { html: icon('play', 16), 'aria-hidden': 'true' }),
-        '进入听写'),
+        }, el('span', { html: icon('play', 15), 'aria-hidden': 'true' }), '进入听写'),
       ),
     ));
 
     const articlesExtra = this.cache.extras?.articles;
     const articleCount = Array.isArray(articlesExtra?.articles) ? articlesExtra.articles.length : 1;
-    const articlesMetaText = `已收录 ${articleCount} 篇（含第 11 课示范精读） · 三关闯关`;
-    cards.push(el('article', { class: 'card activity-dir-card', 'data-activity-id': 'articles' },
-      el('div', { class: 'row-between' },
-        el('div', { class: 'row', style: 'gap:8px;align-items:center' },
-          el('span', { class: 'badge badge-l1' }, ACTIVITY_META.articles.badge),
-          el('h2', { style: 'font-size:20px;margin:0' }, ACTIVITY_META.articles.title),
+    cards.push(el('article', { class: 'deck-card activity-dir-card', 'data-activity-id': 'articles' },
+      el('div', {},
+        el('div', { class: 'deck-card-head' },
+          el('div', {},
+            el('span', { class: 'badge badge-l1' }, ACTIVITY_META.articles.badge),
+            el('h2', { class: 'deck-card-title', style: 'margin-top:8px' }, ACTIVITY_META.articles.title),
+          ),
+          el('span', { class: 'badge badge-ok' }, '三关精读'),
         ),
-        el('span', { class: 'badge badge-ok' }, '三关精读'),
+        el('p', { class: 'muted tiny', style: 'margin-top:8px;line-height:1.6' }, ACTIVITY_META.articles.shortDesc),
       ),
-      el('p', { class: 'muted small', style: 'margin-top:10px;line-height:1.6' }, ACTIVITY_META.articles.shortDesc),
-      el('div', { class: 'activity-dir-meta tiny muted', style: 'margin-top:14px' }, articlesMetaText),
-      el('div', { class: 'actions', style: 'margin-top:16px' },
-        el('span', { class: 'spacer' }),
+      el('div', { style: 'margin-top:6px' },
+        el('div', { class: 'deck-card-meta', style: 'margin-bottom:10px' },
+          el('span', {}, `已收录 ${articleCount} 篇`),
+          el('span', {}, '第 1–11 课'),
+        ),
         el('button', {
-          class: 'btn btn-primary',
+          class: 'btn btn-primary btn-sm btn-block',
           type: 'button',
           onclick: () => this.openActivity('articles'),
-        },
-        el('span', { html: icon('play', 16), 'aria-hidden': 'true' }),
-        '进入精读'),
+        }, el('span', { html: icon('play', 15), 'aria-hidden': 'true' }), '进入精读'),
       ),
     ));
 
-    this.container.replaceChildren(el('div', { class: 'page' },
+    this.container.replaceChildren(el('div', { class: 'page stack' },
       pageHead({
-        eyebrow: '活动',
-        title: '专项练习',
+        eyebrow: '活动中心',
+        title: '专项练习与精读工坊',
+        sub: '覆盖介词量词辨析、98 课词汇速背、三段式听写与课文逐句精读。',
       }),
-      el('div', { class: 'activity-dir-grid' }, ...cards),
+      el('div', { class: 'deck-grid' }, ...cards),
     ));
   }
 
@@ -640,12 +646,21 @@ export class ActivitiesView {
     );
 
     this.feedbackHost = el('div', {});
-    this.page = el('div', { class: 'page' },
-      this.backBar(),
-      pageHead({
-        eyebrow: `活动 · ${meta.title}`,
-        title: isPractice ? '再练一道相似的' : meta.questionTitle,
-      }),
+    this.page = el('div', { class: 'page stack' },
+      el('div', { class: 'session-bar' },
+        el('div', { class: 'session-bar-left' },
+          el('button', {
+            class: 'btn btn-quiet btn-sm',
+            type: 'button',
+            onclick: () => this.backToDirectory(),
+          }, '← 活动目录'),
+          el('span', { class: 'session-bar-title' }, isPractice ? '相似题巩固' : meta.title),
+        ),
+        el('div', { class: 'session-bar-right' },
+          el('span', { class: 'badge badge-l1' }, meta.badge),
+          item.difficulty ? el('span', { class: 'badge' }, `难度 ${item.difficulty}`) : null,
+        ),
+      ),
       this.statusLine(),
       this.configHint(),
       card,

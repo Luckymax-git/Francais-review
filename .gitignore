@@ -1,4 +1,5 @@
 # 个人数据库、备份与密钥（严禁上传 GitHub）
+password.txt
 backups/
 web/data/backups/
 web/data/*.db

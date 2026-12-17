@@ -30,7 +30,37 @@ const STAGE_META = {
   3: { title: '第 3 关 · 重点生句中译法', short: '③ 重点生句' },
 };
 
-const FONT_SCALE_KEY = 'fr_article_font_scale';
+let importEntrySeq = 0;
+function createImportEntry(overrides = {}) {
+  importEntrySeq += 1;
+  return {
+    id: `imp_${importEntrySeq}`,
+    title: '',
+    rawText: '',
+    sourceType: 'text',
+    images: [],
+    warnings: [],
+    ocrOpen: false,
+    ...overrides,
+  };
+}
+
+function normalizeImportDraft(draft) {
+  if (draft && Array.isArray(draft.entries) && draft.entries.length) return draft;
+  return {
+    lessonNo: draft?.lessonNo ?? 1,
+    title: draft?.title || '',
+    bundleMode: 'combined',
+    entries: [createImportEntry({
+      title: '',
+      rawText: draft?.rawText || '',
+      sourceType: draft?.sourceType || 'text',
+      images: Array.isArray(draft?.images) ? draft.images : [],
+      warnings: Array.isArray(draft?.warnings) ? draft.warnings : [],
+      ocrOpen: draft?.mode === 'ocr',
+    })],
+  };
+}
 
 function loadFontScale() {
   try {
@@ -180,6 +210,8 @@ function renderInlineSentenceTokens(sentenceFr, vocabList = [], { onVocabClick =
   return nodes;
 }
 
+const FONT_SCALE_KEY = 'fr_article_font_scale';
+
 export class ArticlesView {
   constructor(ctx, { onBack = null } = {}) {
     this.ctx = ctx;
@@ -187,6 +219,7 @@ export class ArticlesView {
     this.cache = ctx.cache.articles ||= {
       phase: 'list', // list | import | reader | quiz | summary
       listData: null,
+      selectedLessonFilter: null,
       activeArticle: null,
       selectedIndex: 1,
       readerPrefs: {
@@ -195,18 +228,11 @@ export class ArticlesView {
         showInlineZh: false,
         blurZh: false,
       },
-      importDraft: {
-        mode: 'text', // text | ocr
-        lessonNo: 1,
-        title: '',
-        rawText: '',
-        sourceType: 'text',
-        images: [],
-        warnings: [],
-      },
+      importDraft: normalizeImportDraft(null),
       quiz: null,
       showHint: false,
     };
+    this.cache.importDraft = normalizeImportDraft(this.cache.importDraft);
     if (!this.cache.readerPrefs) {
       this.cache.readerPrefs = {
         fontScale: loadFontScale(),
@@ -302,7 +328,11 @@ export class ArticlesView {
   }
 
   async onPaste(event) {
-    if (!this.mounted || this.cache.phase !== 'import' || this.cache.importDraft.mode !== 'ocr') return;
+    if (!this.mounted || this.cache.phase !== 'import') return;
+    const draft = normalizeImportDraft(this.cache.importDraft);
+    this.cache.importDraft = draft;
+    const targetEntry = draft.entries.find((en) => en.ocrOpen) || null;
+    if (!targetEntry) return;
     const items = event.clipboardData?.items || [];
     const files = [];
     for (const it of items) {
@@ -313,7 +343,7 @@ export class ArticlesView {
     }
     if (!files.length) return;
     event.preventDefault();
-    await this.addOcrFiles(files);
+    await this.addOcrFiles(targetEntry.id, files);
   }
 
   backBar(label = '← 返回活动目录', onClick = null) {
@@ -365,18 +395,21 @@ export class ArticlesView {
     }
   }
 
-  async addOcrFiles(fileList) {
-    const existing = this.cache.importDraft.images || [];
+  async addOcrFiles(entryId, fileList) {
+    const draft = normalizeImportDraft(this.cache.importDraft);
+    const entry = draft.entries.find((e) => e.id === entryId) || draft.entries[0];
+    if (!entry) return;
+    const existing = entry.images || [];
     const room = Math.max(0, 4 - existing.length);
     if (!room) {
-      toast('最多上传 4 张截图', { type: 'warn' });
+      toast('单篇最多上传 4 张截图', { type: 'warn' });
       return;
     }
     const picked = [...fileList].slice(0, room);
     for (const f of picked) {
       try {
         const dataUrl = await compressImageFile(f);
-        this.cache.importDraft.images.push(dataUrl);
+        entry.images.push(dataUrl);
       } catch (err) {
         toast(err?.message || '图片处理失败', { type: 'err' });
       }
@@ -384,18 +417,19 @@ export class ArticlesView {
     if (this.mounted && this.cache.phase === 'import') this.renderImport();
   }
 
-  async runOcrExtract(triggerBtn = null) {
-    const draft = this.cache.importDraft;
-    if (this.busy || !draft.images.length) return;
+  async runOcrExtract(entryId, triggerBtn = null) {
+    const draft = normalizeImportDraft(this.cache.importDraft);
+    const entry = draft.entries.find((e) => e.id === entryId);
+    if (this.busy || !entry || !entry.images.length) return;
     this.busy = true;
     setBusy(triggerBtn, true);
     try {
-      const { data } = await post('/api/articles/ocr', { images: draft.images });
-      draft.rawText = data.raw_text || '';
-      if (!draft.title && data.title) draft.title = data.title;
-      draft.sourceType = 'photo';
-      draft.warnings = Array.isArray(data.warnings_zh) ? data.warnings_zh : [];
-      toast('截图识别完成，请核对下方法语正文后点击“开始逐句分析”', { type: 'ok' });
+      const { data } = await post('/api/articles/ocr', { images: entry.images });
+      entry.rawText = data.raw_text || '';
+      if (!entry.title && data.title) entry.title = data.title;
+      entry.sourceType = 'photo';
+      entry.warnings = Array.isArray(data.warnings_zh) ? data.warnings_zh : [];
+      toast('截图识别完成，请核对下方法语正文后提交分析', { type: 'ok' });
       if (this.mounted) this.renderImport();
     } catch (error) {
       toast(error?.message || 'OCR 识别失败，请检查 Gemini Key 配置或网络', { type: 'err' });
@@ -405,32 +439,74 @@ export class ArticlesView {
     }
   }
 
+  openImportForLesson(lessonNo = null) {
+    this.cache.importDraft = {
+      lessonNo,
+      title: '',
+      bundleMode: 'combined',
+      entries: [createImportEntry()],
+    };
+    this.cache.phase = 'import';
+    this.renderImport();
+  }
+
   async submitCreateArticle(triggerBtn = null) {
-    const draft = this.cache.importDraft;
+    const draft = normalizeImportDraft(this.cache.importDraft);
     if (this.busy) return;
-    const text = String(draft.rawText || '').trim();
-    if (text.length < 6) {
-      toast('请先粘贴或 OCR 提取法语正文', { type: 'warn' });
+    const validEntries = draft.entries
+      .map((e) => ({
+        title: String(e.title || '').trim(),
+        rawText: String(e.rawText || '').trim(),
+        sourceType: e.sourceType === 'photo' ? 'photo' : 'text',
+      }))
+      .filter((e) => e.rawText.length >= 6);
+
+    if (!validEntries.length) {
+      toast('请至少填写一篇不少于 6 个字符的法语正文', { type: 'warn' });
       return;
     }
+
     this.busy = true;
-    setBusy(triggerBtn, true);
+    setBusy(triggerBtn, true, '逐句精讲分析中…');
     this.readerRefs = null;
     try {
-      const { data } = await post('/api/articles', {
-        title: draft.title,
-        lesson_no: draft.lessonNo,
-        raw_text: text,
-        source_type: draft.sourceType || (draft.mode === 'ocr' ? 'photo' : 'text'),
-      });
-      this.cache.activeArticle = data;
+      let lastArticle = null;
+      if (validEntries.length > 1 && draft.bundleMode === 'separate') {
+        for (const entry of validEntries) {
+          const { data } = await post('/api/articles', {
+            title: entry.title || '',
+            lesson_no: draft.lessonNo,
+            raw_text: entry.rawText,
+            sections: entry.title ? [{ title: entry.title, raw_text: entry.rawText }] : undefined,
+            source_type: entry.sourceType,
+          });
+          lastArticle = data;
+        }
+        toast(`已为${draft.lessonNo ? `第 ${draft.lessonNo} 课` : '自由文章'}入库 ${validEntries.length} 篇独立精读文章 ✓`, { type: 'ok' });
+      } else {
+        const hasAnyPhoto = validEntries.some((e) => e.sourceType === 'photo');
+        const hasNamedSections = validEntries.length > 1 || Boolean(validEntries[0].title);
+        const { data } = await post('/api/articles', {
+          title: draft.title,
+          lesson_no: draft.lessonNo,
+          raw_text: validEntries.map((e) => (e.title ? `${e.title}\n${e.rawText}` : e.rawText)).join('\n\n'),
+          sections: hasNamedSections
+            ? validEntries.map((e) => ({ title: e.title, raw_text: e.rawText }))
+            : undefined,
+          source_type: hasAnyPhoto ? 'photo' : 'text',
+        });
+        lastArticle = data;
+        toast(`《${data.title}》逐句精读已生成 ✓`, { type: 'ok' });
+      }
+      this.cache.activeArticle = lastArticle;
       this.cache.selectedIndex = 1;
       this.cache.phase = 'reader';
-      draft.title = '';
-      draft.rawText = '';
-      draft.images = [];
-      draft.warnings = [];
-      toast(`《${data.title}》逐句精读已生成 ✓`, { type: 'ok' });
+      this.cache.importDraft = {
+        lessonNo: draft.lessonNo,
+        title: '',
+        bundleMode: 'combined',
+        entries: [createImportEntry()],
+      };
       if (this.mounted) this.renderReader();
     } catch (error) {
       toast(error?.message || 'AI 逐句分析失败，请检查模型配置或缩短单次文本', { type: 'err' });
@@ -597,58 +673,101 @@ export class ArticlesView {
     if (!data) return;
     const articles = data.articles || [];
     const slots = data.lesson_slots || [];
+    const freeCount = articles.filter((a) => !a.lesson_no).length;
+
+    let filter = this.cache.selectedLessonFilter;
+    if (typeof filter === 'number' && !slots.some((s) => s.lesson_no === filter && s.occupied)) {
+      filter = null;
+      this.cache.selectedLessonFilter = null;
+    }
+    if (filter === 'free' && freeCount === 0) {
+      filter = null;
+      this.cache.selectedLessonFilter = null;
+    }
+
+    const filteredArticles = filter === null || filter === undefined
+      ? articles
+      : (filter === 'free'
+        ? articles.filter((a) => !a.lesson_no)
+        : articles.filter((a) => a.lesson_no === filter));
+
+    const firstEmpty = slots.find((s) => !s.occupied)?.lesson_no ?? null;
+
+    const filterPills = el('div', { class: 'pill-strip', style: 'margin-top:10px' },
+      el('button', {
+        type: 'button',
+        class: `pill-btn ${filter == null ? 'active' : ''}`,
+        onclick: () => { this.cache.selectedLessonFilter = null; this.renderList(); },
+      }, `全部课文 (${articles.length})`),
+      freeCount > 0 ? el('button', {
+        type: 'button',
+        class: `pill-btn ${filter === 'free' ? 'active' : ''}`,
+        onclick: () => { this.cache.selectedLessonFilter = 'free'; this.renderList(); },
+      }, `自由文章 (${freeCount})`) : null,
+      typeof filter === 'number' ? el('button', {
+        type: 'button',
+        class: 'pill-btn',
+        onclick: () => this.openImportForLesson(filter),
+      }, `+ 为第 ${filter} 课添一篇 / 多小节`) : null,
+    );
 
     const slotStrip = el('div', { class: 'card card-tight' },
       el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;align-items:center' },
         el('div', {},
-          el('div', { class: 'eyebrow' }, '课次总览（点击空课次直接导入，已有课次直达精读）'),
+          el('div', { class: 'eyebrow' }, '课次总览 · 每课支持多篇文章与多个小标题'),
           el('div', { class: 'muted tiny', style: 'margin-top:4px' },
-            `第 1–10 课留待上传 · 已预置第 11 课示范精读${data.llm_available ? '' : '（当前未配置 AI Key，仍可精读/刷第 11 课）'}`),
+            `点空课次直接上传；点已有课次可筛选本课多篇文章或继续追加${data.llm_available ? '' : '（未配 AI Key 时仍可精读/刷第 11 课）'}`),
         ),
         el('button', {
           class: 'btn btn-primary btn-sm',
           type: 'button',
-          onclick: () => {
-            const firstEmpty = slots.find((s) => !s.occupied)?.lesson_no ?? null;
-            this.cache.importDraft.lessonNo = firstEmpty;
-            this.cache.importDraft.mode = 'text';
-            this.cache.phase = 'import';
-            this.renderImport();
-          },
-        }, el('span', { html: icon('sparkle', 15) }), '导入新课文 / 文章'),
+          onclick: () => this.openImportForLesson(typeof filter === 'number' ? filter : firstEmpty),
+        }, el('span', { html: icon('sparkle', 15) }), typeof filter === 'number' ? `为第 ${filter} 课导入` : '导入新课文 / 多篇合集'),
       ),
       el('div', { class: 'article-slot-strip', style: 'margin-top:12px' },
-        ...slots.map((slot) => el('button', {
-          type: 'button',
-          class: `article-slot-btn ${slot.occupied ? 'occupied' : ''}`,
-          title: slot.occupied ? slot.title : `上传第 ${slot.lesson_no} 课`,
-          onclick: () => {
-            if (slot.occupied && slot.article_id) {
-              this.openArticle(slot.article_id);
-            } else {
-              this.cache.importDraft.lessonNo = slot.lesson_no;
-              this.cache.importDraft.title = '';
-              this.cache.phase = 'import';
-              this.renderImport();
-            }
+        ...slots.map((slot) => {
+          const isSelected = filter === slot.lesson_no;
+          const statusText = slot.occupied
+            ? (slot.article_count > 1
+              ? `${slot.article_count} 篇 · ${slot.section_count} 节`
+              : (slot.section_count > 1 ? `1 篇 · ${slot.section_count} 节 ✓` : '已就绪 ✓'))
+            : '待上传 +';
+          return el('button', {
+            type: 'button',
+            class: `article-slot-btn ${slot.occupied ? 'occupied' : ''} ${isSelected ? 'selected' : ''}`.trim(),
+            title: slot.occupied ? (slot.titles || []).join(' / ') : `上传第 ${slot.lesson_no} 课`,
+            onclick: () => {
+              if (slot.occupied) {
+                if (this.cache.selectedLessonFilter === slot.lesson_no && slot.article_id && slot.article_count === 1) {
+                  this.openArticle(slot.article_id);
+                } else {
+                  this.cache.selectedLessonFilter = this.cache.selectedLessonFilter === slot.lesson_no ? null : slot.lesson_no;
+                  this.renderList();
+                }
+              } else {
+                this.openImportForLesson(slot.lesson_no);
+              }
+            },
           },
-        },
-        el('span', { class: 'article-slot-no' }, `第 ${slot.lesson_no} 课`),
-        el('span', { class: 'article-slot-state' }, slot.occupied ? '已就绪 ✓' : '待上传 +'),
-        )),
+          el('span', { class: 'article-slot-no' }, `第 ${slot.lesson_no} 课`),
+          el('span', { class: 'article-slot-state' }, statusText));
+        }),
       ),
+      filterPills,
     );
 
-    const cards = articles.length
+    const cards = filteredArticles.length
       ? el('div', { class: 'article-list-grid' },
-        ...articles.map((a) => {
+        ...filteredArticles.map((a) => {
           const st = a.stage_status || {};
+          const sectionTitles = Array.isArray(a.section_titles) ? a.section_titles : [];
           return el('article', { class: 'card card-tight article-item-card' },
             el('div', { class: 'row-between', style: 'gap:10px;align-items:flex-start' },
               el('div', {},
                 el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
                   el('span', { class: `badge ${a.lesson_no ? 'badge-l1' : 'badge-l2'}` },
                     a.lesson_no ? `第 ${a.lesson_no} 课` : '自由文章'),
+                  sectionTitles.length > 1 ? el('span', { class: 'badge' }, `${sectionTitles.length} 个小标题`) : null,
                   a.source_type === 'seed' ? el('span', { class: 'badge badge-ok' }, '预置精读') : null,
                   a.source_type === 'photo' ? el('span', { class: 'badge' }, '截图 OCR') : null,
                 ),
@@ -661,7 +780,12 @@ export class ArticlesView {
                 onclick: () => this.handleDeleteArticle(a),
               }, el('span', { html: icon('trash', 15) })),
             ),
-            a.summary_zh ? el('p', { class: 'muted tiny', style: 'line-height:1.6;margin:2px 0 10px' }, a.summary_zh) : null,
+            sectionTitles.length
+              ? el('div', { class: 'article-section-chips' },
+                ...sectionTitles.map((sec, sIdx) => el('span', { class: 'article-sec-pill', lang: 'fr' },
+                  sectionTitles.length > 1 ? `${sIdx + 1}. ${sec}` : sec)))
+              : null,
+            a.summary_zh ? el('p', { class: 'muted tiny', style: 'line-height:1.6;margin:6px 0 10px' }, a.summary_zh) : null,
             el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
               el('span', { class: 'badge' }, `${a.sentence_count} 句`),
               el('span', { class: 'badge' }, `${a.vocab_count} 词/搭配`),
@@ -682,138 +806,199 @@ export class ArticlesView {
             ),
           );
         }))
-      : el('div', { class: 'card' }, el('p', { class: 'muted' }, '暂无文章，点击上方「导入新课文 / 文章」添加。'));
+      : el('div', { class: 'card' }, el('p', { class: 'muted' }, '当前筛选下暂无文章，点击上方「导入新课文 / 多篇合集」添加。'));
 
     this.container.replaceChildren(el('div', { class: 'page stack' },
       this.backBar(),
       pageHead({
         eyebrow: '活动 · 文章分析',
         title: '文章精读与三关闯关',
-        sub: '流式原文精读 + 逐句语法难点与生词拆解 → 生词全拼速测 · 原句挖空 · 重点句中译法',
+        sub: '支持每课多篇课文与多小标题导入 → 流式双栏精读 · 语法与生词拆解 · 三关循环闯关',
       }),
       slotStrip,
       cards,
     ));
   }
 
-  /* ------------------------------ 2. 文本 / 截图导入页 ------------------------------ */
+  /* ------------------------------ 2. 文本 / 截图多篇导入页 ------------------------------ */
 
   renderImport() {
     this.readerRefs = null;
-    const draft = this.cache.importDraft;
+    const draft = normalizeImportDraft(this.cache.importDraft);
+    this.cache.importDraft = draft;
     const lessonChoices = [null, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-    const fileInput = el('input', {
-      type: 'file',
-      accept: 'image/*',
-      multiple: true,
-      style: 'display:none',
-      onchange: (e) => {
-        if (e.target.files?.length) this.addOcrFiles(e.target.files);
-        e.target.value = '';
-      },
-    });
 
-    const ocrPanel = draft.mode === 'ocr'
-      ? el('div', { class: 'card card-tight article-ocr-box' },
-        el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;align-items:center' },
-          el('div', {},
-            el('div', { class: 'eyebrow' }, 'Gemini 4 Vision 截图识别'),
-            el('p', { class: 'muted tiny', style: 'margin-top:4px' }, '支持选图、拖拽或直接 Ctrl+V 粘贴最多 4 张课文截图；识别后可在下方文本框人工校对。'),
-          ),
-          el('div', { class: 'row', style: 'gap:8px' },
-            fileInput,
-            el('button', {
-              class: 'btn btn-quiet btn-sm',
-              type: 'button',
-              onclick: () => fileInput.click(),
-            }, el('span', { html: icon('upload', 15) }), '选择截图'),
-            el('button', {
-              class: 'btn btn-primary btn-sm',
-              type: 'button',
-              disabled: !draft.images.length,
-              onclick: (e) => this.runOcrExtract(e.currentTarget),
-            }, '识别图片中的法语文本'),
-          ),
+    const topMetaCard = el('div', { class: 'card card-tight stack' },
+      el('div', {},
+        el('div', { class: 'tiny muted', style: 'margin-bottom:6px' }, '归属课次（同一课可多次导入或一次添加多篇）：'),
+        el('div', { class: 'pill-strip', role: 'group', 'aria-label': '选择归属课次' },
+          ...lessonChoices.map((n) => el('button', {
+            type: 'button',
+            class: `pill-btn ${draft.lessonNo === n ? 'active' : ''}`,
+            onclick: () => { draft.lessonNo = n; this.renderImport(); },
+          }, n === null ? '自由文章' : `第 ${n} 课`)),
         ),
-        draft.images.length
-          ? el('div', { class: 'article-thumb-grid', style: 'margin-top:12px' },
-            ...draft.images.map((src, idx) => el('div', { class: 'article-thumb-item' },
-              el('img', { src, alt: `截图 ${idx + 1}` }),
+      ),
+      el('div', {},
+        el('label', { class: 'tiny muted', style: 'display:block;margin-bottom:6px' },
+          draft.entries.length > 1 && draft.bundleMode === 'combined'
+            ? '合集总标题（可留空，自动按各篇小标题拼接）'
+            : '总标题（可留空，自动按课次与小标题生成）'),
+        el('input', {
+          type: 'text',
+          class: 'text-input',
+          placeholder: '如：Fille au pair / Journal de Xiaomei（可留空自动生成）',
+          value: draft.title || '',
+          oninput: (e) => { draft.title = e.target.value; },
+        }),
+      ),
+      draft.entries.length > 1
+        ? el('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;align-items:center' },
+          el('span', { class: 'tiny muted' }, '多篇入库方式：'),
+          el('div', { class: 'pill-strip', role: 'group', 'aria-label': '多篇入库方式' },
+            el('button', {
+              type: 'button',
+              class: `pill-btn ${draft.bundleMode === 'combined' ? 'active' : ''}`,
+              onclick: () => { draft.bundleMode = 'combined'; this.renderImport(); },
+            }, '合并为一课多小节精读（同第 11 课）'),
+            el('button', {
+              type: 'button',
+              class: `pill-btn ${draft.bundleMode === 'separate' ? 'active' : ''}`,
+              onclick: () => { draft.bundleMode = 'separate'; this.renderImport(); },
+            }, '拆分为本课多篇独立文章'),
+          ),
+        )
+        : null,
+    );
+
+    const entryCards = draft.entries.map((entry, idx) => {
+      const fileInput = el('input', {
+        type: 'file',
+        accept: 'image/*',
+        multiple: true,
+        style: 'display:none',
+        onchange: (e) => {
+          if (e.target.files?.length) this.addOcrFiles(entry.id, e.target.files);
+          e.target.value = '';
+        },
+      });
+
+      const ocrBox = entry.ocrOpen
+        ? el('div', { class: 'card-tight article-ocr-box', style: 'margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)' },
+          el('div', { class: 'row-between', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
+            el('div', {},
+              el('div', { class: 'eyebrow' }, 'Gemini 4 Vision 截图识别'),
+              el('p', { class: 'muted tiny', style: 'margin-top:2px' }, '支持选图、拖拽或 Ctrl+V 粘贴最多 4 张截图到本篇。'),
+            ),
+            el('div', { class: 'row', style: 'gap:8px' },
+              fileInput,
               el('button', {
+                class: 'btn btn-quiet btn-sm',
+                type: 'button',
+                onclick: () => fileInput.click(),
+              }, el('span', { html: icon('upload', 15) }), '选择截图'),
+              el('button', {
+                class: 'btn btn-primary btn-sm',
+                type: 'button',
+                disabled: !entry.images.length,
+                onclick: (e) => this.runOcrExtract(entry.id, e.currentTarget),
+              }, '识别本篇截图'),
+            ),
+          ),
+          entry.images.length
+            ? el('div', { class: 'article-thumb-grid', style: 'margin-top:10px' },
+              ...entry.images.map((src, imIdx) => el('div', { class: 'article-thumb-item' },
+                el('img', { src, alt: `第 ${idx + 1} 篇截图 ${imIdx + 1}` }),
+                el('button', {
+                  type: 'button',
+                  class: 'btn btn-quiet btn-sm',
+                  onclick: () => {
+                    entry.images.splice(imIdx, 1);
+                    this.renderImport();
+                  },
+                }, '移除'),
+              )))
+            : el('div', {
+              class: 'article-dropzone',
+              ondragover: (e) => e.preventDefault(),
+              ondrop: (e) => {
+                e.preventDefault();
+                if (e.dataTransfer?.files?.length) this.addOcrFiles(entry.id, e.dataTransfer.files);
+              },
+            }, '将截图拖到此处，或直接按 Ctrl+V 粘贴截图'),
+          entry.warnings?.length
+            ? el('div', { class: 'alert-box err', style: 'margin-top:10px' },
+              el('strong', {}, 'OCR 核对提醒：'),
+              el('span', {}, entry.warnings.join('；')),
+            )
+            : null,
+        )
+        : null;
+
+      return el('div', { class: 'card card-tight' },
+        el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px' },
+          el('div', { class: 'row', style: 'gap:8px;align-items:center' },
+            el('span', { class: 'badge badge-l1' }, `第 ${idx + 1} 篇 / 小节`),
+            entry.title ? el('span', { class: 'tiny muted', lang: 'fr' }, entry.title) : null,
+          ),
+          el('div', { class: 'row', style: 'gap:6px' },
+            el('button', {
+              type: 'button',
+              class: `btn btn-sm ${entry.ocrOpen ? 'btn-primary' : 'btn-quiet'}`,
+              onclick: () => {
+                entry.ocrOpen = !entry.ocrOpen;
+                this.renderImport();
+              },
+            }, entry.ocrOpen ? '收起截图 OCR' : '截图 OCR 导入'),
+            draft.entries.length > 1
+              ? el('button', {
                 type: 'button',
                 class: 'btn btn-quiet btn-sm',
                 onclick: () => {
-                  draft.images.splice(idx, 1);
+                  draft.entries.splice(idx, 1);
                   this.renderImport();
                 },
-              }, '移除'),
-            )))
-          : el('div', {
-            class: 'article-dropzone',
-            ondragover: (e) => e.preventDefault(),
-            ondrop: (e) => {
-              e.preventDefault();
-              if (e.dataTransfer?.files?.length) this.addOcrFiles(e.dataTransfer.files);
-            },
-          }, '将课文截图拖到此处，或直接按 Ctrl+V 粘贴截图'),
-        draft.warnings?.length
-          ? el('div', { class: 'alert-box err', style: 'margin-top:10px' },
-            el('strong', {}, 'OCR 核对提醒：'),
-            el('span', {}, draft.warnings.join('；')),
-          )
-          : null,
-      )
-      : null;
-
-    const titleInput = el('input', {
-      type: 'text',
-      class: 'text-input',
-      placeholder: '文章标题（可留空自动生成）',
-      value: draft.title,
-      oninput: (e) => { draft.title = e.target.value; },
+              }, el('span', { html: icon('trash', 14) }), '移除本篇')
+              : null,
+          ),
+        ),
+        ocrBox,
+        el('div', {},
+          el('label', { class: 'tiny muted', style: 'display:block;margin-bottom:4px' }, '本篇 / 小节标题（可选，推荐填写，如 Journal de Xiaomei）'),
+          el('input', {
+            type: 'text',
+            class: 'text-input',
+            placeholder: `第 ${idx + 1} 篇小标题…`,
+            value: entry.title || '',
+            ...FRENCH_ATTRS,
+            oninput: (e) => { entry.title = e.target.value; },
+          }),
+        ),
+        el('div', { style: 'margin-top:10px' },
+          el('label', { class: 'tiny muted', style: 'display:block;margin-bottom:4px' }, '法语正文（也可直接在框内用空行+标题粘贴多篇，自动识别分节）'),
+          el('textarea', {
+            class: 'text-input article-raw-textarea',
+            rows: draft.entries.length > 1 ? 7 : 11,
+            placeholder: '在此粘贴本篇法语正文（或用上方截图 OCR 提取后校对）…',
+            value: entry.rawText || '',
+            ...FRENCH_ATTRS,
+            oninput: (e) => { entry.rawText = e.target.value; },
+          }),
+        ),
+      );
     });
 
-    const textArea = el('textarea', {
-      class: 'text-input article-raw-textarea',
-      rows: 11,
-      placeholder: '在此粘贴法语课文正文（或先用上方 OCR 提取后校对）。建议每句或每段换行，小节标题可单独占一行…',
-      value: draft.rawText,
-      ...FRENCH_ATTRS,
-      oninput: (e) => { draft.rawText = e.target.value; },
-    });
-
-    const formCard = el('div', { class: 'card' },
-      el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-bottom:14px' },
-        el('button', {
-          type: 'button',
-          class: `pill-btn ${draft.mode === 'text' ? 'active' : ''}`,
-          onclick: () => { draft.mode = 'text'; this.renderImport(); },
-        }, '粘贴法语文本'),
-        el('button', {
-          type: 'button',
-          class: `pill-btn ${draft.mode === 'ocr' ? 'active' : ''}`,
-          onclick: () => { draft.mode = 'ocr'; this.renderImport(); },
-        }, '截图 OCR 导入 (Gemini 4)'),
-      ),
-      ocrPanel,
-      el('div', { class: 'tiny muted', style: 'margin:12px 0 6px' }, '归属课次（点击切换）：'),
-      el('div', { class: 'pill-strip', role: 'group', 'aria-label': '选择归属课次' },
-        ...lessonChoices.map((n) => el('button', {
-          type: 'button',
-          class: `pill-btn ${draft.lessonNo === n ? 'active' : ''}`,
-          onclick: () => { draft.lessonNo = n; this.renderImport(); },
-        }, n === null ? '自由文章' : `第 ${n} 课`)),
-      ),
-      el('div', { style: 'margin-top:14px' },
-        el('label', { class: 'tiny muted', style: 'display:block;margin-bottom:6px' }, '标题'),
-        titleInput,
-      ),
-      el('div', { style: 'margin-top:14px' },
-        el('label', { class: 'tiny muted', style: 'display:block;margin-bottom:6px' }, '法语原文（分片调用 AI 逐句解析并自动对照你当前的词库标注超纲生词）'),
-        textArea,
-      ),
-      el('div', { class: 'row-between', style: 'margin-top:16px;gap:12px;flex-wrap:wrap;align-items:center' },
-        el('span', { class: 'muted tiny' }, '提示：长文章（30–50 句）将自动分片分析，约需 15–35 秒，请耐心等待。'),
+    const footerBar = el('div', { class: 'card card-tight row-between', style: 'gap:12px;flex-wrap:wrap;align-items:center' },
+      el('button', {
+        type: 'button',
+        class: 'btn btn-sm',
+        onclick: () => {
+          draft.entries.push(createImportEntry());
+          this.renderImport();
+        },
+      }, '+ 添加本课另一篇课文 / 小标题'),
+      el('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap' },
+        el('span', { class: 'muted tiny' }, '长文自动分片精讲，约需 15–35 秒'),
         el('button', {
           class: 'btn btn-primary btn-lg',
           type: 'button',
@@ -822,13 +1007,15 @@ export class ArticlesView {
       ),
     );
 
-    this.container.replaceChildren(el('div', { class: 'page' },
+    this.container.replaceChildren(el('div', { class: 'page stack' },
       this.backBar('← 返回文章列表', () => this.loadList()),
       pageHead({
-        eyebrow: '文章分析 · 导入课文',
+        eyebrow: '文章分析 · 多篇 / 多标题导入',
         title: draft.lessonNo ? `导入第 ${draft.lessonNo} 课课文` : '导入自由法语文章',
       }),
-      formCard,
+      topMetaCard,
+      ...entryCards,
+      footerBar,
     ));
   }
 
@@ -916,6 +1103,13 @@ export class ArticlesView {
       if (scroll) nextEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
 
+    if (this.readerRefs.sectionPills?.size) {
+      const activeSec = String(target.section || '');
+      for (const [secKey, pillEl] of this.readerRefs.sectionPills) {
+        pillEl.classList.toggle('active', secKey === activeSec);
+      }
+    }
+
     this.renderInspector(nextIdx, { focusLemma });
   }
 
@@ -944,14 +1138,14 @@ export class ArticlesView {
           const isCollected = Boolean(master?.collected);
           const isFocused = Boolean(focusLemma && lemmaKey === String(focusLemma).toLowerCase());
           const row = el('div', { class: `article-vocab-row ${isFocused ? 'is-focused-vocab' : ''}` },
-            el('div', { class: 'row-between', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
-              el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' },
+            el('div', { class: 'row-between', style: 'gap:8px;flex-wrap:nowrap;align-items:flex-start' },
+              el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center;flex:1;min-width:0' },
                 el('span', { class: `badge ${v.is_unknown !== false ? 'badge-l3' : ''}` }, v.is_unknown !== false ? '超纲' : '搭配'),
                 el('strong', { lang: 'fr' }, master?.answer_display || v.surface),
                 v.pos ? el('span', { class: 'tiny muted' }, v.pos) : null,
                 el('span', { class: 'article-zh-reveal', onclick: (e) => e.currentTarget.classList.toggle('is-unblurred') }, `— ${v.meaning_zh}`),
               ),
-              el('div', { class: 'row', style: 'gap:6px' },
+              el('div', { class: 'row', style: 'gap:4px;flex:none;flex-wrap:nowrap' },
                 el('button', {
                   type: 'button',
                   class: 'btn btn-quiet btn-sm',
@@ -1179,6 +1373,8 @@ export class ArticlesView {
 
     // 按小节分组生成自然文章排版 DOM
     const sentEls = new Map();
+    const sectionTargets = new Map();
+    const sectionPills = new Map();
     const sectionsOrder = [];
     const bySection = new Map();
     for (const s of sentences) {
@@ -1189,6 +1385,54 @@ export class ArticlesView {
       }
       bySection.get(secTitle).push(s);
     }
+
+    const activeSentenceObj = sentences.find((s) => Number(s.index) === selectedIdx) || sentences[0];
+    const activeSectionTitle = String(activeSentenceObj?.section || '');
+    const siblings = Array.isArray(art.lesson_siblings) ? art.lesson_siblings : [];
+    const namedSections = sectionsOrder.filter(Boolean);
+
+    const subTabChildren = [];
+    if (siblings.length > 1 || art.lesson_no) {
+      const sibGroup = el('div', { class: 'article-subtab-group' },
+        siblings.length > 1 ? el('span', { class: 'tiny muted' }, `第 ${art.lesson_no} 课篇目：`) : null,
+        ...siblings.map((sib) => el('button', {
+          type: 'button',
+          class: `article-subtab-btn ${sib.id === art.id ? 'active' : ''}`,
+          onclick: () => { if (sib.id !== art.id) this.openArticle(sib.id); },
+        }, sib.title.replace(new RegExp(`^第\\s*${art.lesson_no}\\s*课\\s*[·:：\\-]?\\s*`), '').trim() || sib.title)),
+        art.lesson_no ? el('button', {
+          type: 'button',
+          class: 'article-subtab-btn',
+          onclick: () => this.openImportForLesson(art.lesson_no),
+        }, `+ 为第 ${art.lesson_no} 课添一篇`) : null,
+      );
+      if (sibGroup.children.length) subTabChildren.push(sibGroup);
+    }
+    if (namedSections.length > 1) {
+      const secGroup = el('div', { class: 'article-subtab-group' },
+        el('span', { class: 'tiny muted' }, '本篇小节：'),
+        ...namedSections.map((secTitle) => {
+          const secList = bySection.get(secTitle) || [];
+          const firstIdx = Number(secList[0]?.index || 1);
+          const pill = el('button', {
+            type: 'button',
+            class: `article-subtab-btn ${secTitle === activeSectionTitle ? 'active' : ''}`,
+            lang: 'fr',
+            onclick: () => {
+              this.selectSentence(firstIdx, { scroll: false });
+              const secNode = sectionTargets.get(secTitle);
+              if (secNode) secNode.scrollIntoView({ block: 'start', behavior: 'smooth' });
+            },
+          }, `${secTitle} (${secList.length})`);
+          sectionPills.set(secTitle, pill);
+          return pill;
+        }),
+      );
+      subTabChildren.push(secGroup);
+    }
+    const subTabsBar = subTabChildren.length
+      ? el('div', { class: 'article-subtabs' }, ...subTabChildren)
+      : null;
 
     const sectionNodes = sectionsOrder.map((secTitle) => {
       const secSentences = bySection.get(secTitle);
@@ -1232,10 +1476,12 @@ export class ArticlesView {
         );
       });
 
-      return el('section', { class: 'article-prose-section' },
+      const secNode = el('section', { class: 'article-prose-section' },
         secTitle ? el('h2', { class: 'article-section-title' }, secTitle) : null,
         ...paraNodes,
       );
+      if (secTitle) sectionTargets.set(secTitle, secNode);
+      return secNode;
     });
 
     const sheetMeta = el('div', { class: 'article-sheet-meta' },
@@ -1255,6 +1501,7 @@ export class ArticlesView {
 
     const root = el('div', { class: 'page page-wide' },
       toolbar,
+      subTabsBar,
       workspace,
       vocabDrawer,
     );
@@ -1265,6 +1512,8 @@ export class ArticlesView {
       workspace,
       leftSheet,
       sentEls,
+      sectionTargets,
+      sectionPills,
       inspectorBody,
       collectBtn,
       fontReadout,

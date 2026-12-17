@@ -397,24 +397,17 @@ export class VerbsView {
         this.persistSetup();
         this.startSession(quickSmartBtn, { forceSmartDue: true });
       },
-    }, verbSrs.due_count > 0 ? `一键智能到期（${verbSrs.due_count} 张到期）` : '一键智能复习');
+    }, verbSrs.due_count > 0 ? `一键智能到期 (${verbSrs.due_count})` : '一键智能复习');
 
-    const body = el('div', { class: 'page' },
+    const body = el('div', { class: 'page stack' },
       pageHead({
-        eyebrow: '动词变位',
-        title: '选择动词',
+        eyebrow: '动词变位 · 独立 FSRS 排期',
+        title: '选择动词与练习模式',
+        sub: `当前到期 ${verbSrs.due_count} 张 · 已激活 ${verbSrs.active_cards} 张（每日按需新增，不爆炸）`,
+        actions: quickSmartBtn,
       }),
-      el('div', { class: 'card card-tight sprint-hero', style: 'margin-bottom:12px' },
-        el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap' },
-          el('div', {},
-            el('div', { class: 'eyebrow' }, '动词独立 FSRS 排期'),
-            el('div', { class: 'small muted' }, `当前到期 ${verbSrs.due_count} 张 · 已激活 ${verbSrs.active_cards} 张（每日按需新增，不爆炸）`),
-          ),
-          quickSmartBtn,
-        ),
-      ),
       this.cache.lastSession && !this.cache.lastSession.completed
-        ? el('div', { class: 'toast-unlock', style: 'margin-bottom:12px' },
+        ? el('div', { class: 'toast-unlock' },
           el('span', {}, `上次未完成：${this.cache.lastSession.answered}/${this.cache.lastSession.question_count} 题`),
           el('button', { class: 'btn btn-sm', type: 'button', onclick: () => this.resumeLast() }, '继续上次'))
         : null,
@@ -845,28 +838,27 @@ export class VerbsView {
 
   renderSession() {
     if (!this.currentQuestion()) { this.renderSummary(this.session?.summary); return; }
-    this.dom.sessionSub = el('p', { class: 'page-sub' }, '');
+    this.dom.sessionSub = el('span', { class: 'badge badge-l1' }, '');
     this.dom.progressFill = el('div', { class: 'progress-fill', style: 'width:0%' });
-    this.dom.progressCount = el('div', { class: 'session-count' }, '');
+    this.dom.progressCount = el('div', { class: 'session-count mono' }, '');
     this.dom.questionHost = el('div', {});
     this.dom.feedbackHost = el('div', {});
-    const body = el('div', { class: 'page' },
-      el('header', { class: 'page-head' },
-        el('div', { class: 'eyebrow' }, '动词变位 · 会话'),
-        el('div', { class: 'page-head-row' },
-          el('div', {}, el('h1', { class: 'page-title' }, '现在时，六个人称'), this.dom.sessionSub),
-          el('button', { class: 'btn', type: 'button', onclick: () => {
+    const body = el('div', { class: 'page stack' },
+      el('div', { class: 'session-bar' },
+        el('div', { class: 'session-bar-left' },
+          el('button', { class: 'btn btn-quiet btn-sm', type: 'button', onclick: () => {
             this.cache.sessionData = null;
             this.cache.lastSession = null;
             this.feedback = null;
             this.session = null;
             this.ctx.navigate('verbs');
-          } }, '结束并返回'),
+          } }, '← 结束返回'),
+          this.dom.sessionSub,
         ),
-      ),
-      el('div', { class: 'session-head' },
-        el('div', { class: 'progress-track' }, this.dom.progressFill),
-        this.dom.progressCount,
+        el('div', { class: 'session-bar-progress' },
+          el('div', { class: 'progress-track' }, this.dom.progressFill),
+          this.dom.progressCount,
+        ),
       ),
       this.dom.questionHost,
       this.dom.feedbackHost,
@@ -894,13 +886,13 @@ export class VerbsView {
     this.confirmDone = true;
     this.resetVerbTimer();
     const input = el('input', {
-      class: 'answer-input', type: 'text', value: '', placeholder: '只填谓语部分，如 appelle / m’appelle…',
+      class: 'answer-input-underline', type: 'text', value: '', placeholder: '…',
       ...FRENCH_ATTRS, 'aria-label': '动词变位答案',
     });
     const submit = el('button', {
       class: 'btn btn-primary btn-lg', type: 'button', id: 'verb-submit', disabled: true,
       onclick: () => this.submitAnswer(),
-    }, '提交答案');
+    }, 'Vérifier · 提交');
     input.addEventListener('input', () => {
       this.answer = input.value;
       submit.disabled = !input.value.trim() || Boolean(this.feedback);
@@ -923,21 +915,30 @@ export class VerbsView {
     });
     this.dom.input = input;
     this.dom.submit = submit;
-    this.dom.inputTools = el('div', { class: 'input-tools' }, kbd.toggle, kbd.shortcutToggle);
+    this.dom.inputTools = el('div', { class: 'input-tools', style: 'justify-content:center' }, kbd.toggle, kbd.shortcutToggle);
     const card = el('section', { class: 'card question-card', 'aria-label': '动词变位题' },
-      el('div', { class: 'question-meta' },
-        el('span', { class: 'badge badge-l1' }, '现在时'),
-        el('span', { class: 'badge' }, `第 ${question.index + 1} 题`),
-        question.reflexive ? el('span', { class: 'badge badge-l2' }, '自反动词') : null,
+      el('div', { class: 'row-between', style: 'gap:8px;margin-bottom:14px' },
+        el('div', { class: 'question-meta', style: 'margin-bottom:0' },
+          el('span', { class: 'badge badge-l1' }, 'Présent · 现在时'),
+          el('span', { class: 'badge mono' }, `#${question.index + 1}`),
+          question.reflexive ? el('span', { class: 'badge badge-l2' }, '自反动词') : null,
+        ),
+        el('span', { class: 'tiny muted' }, `主语：${question.subject_label}`),
       ),
-      el('div', { class: 'prompt-label' }, question.sentence ? '结合语境填写动词变位' : '填谓语部分'),
+      el('div', { class: 'center', style: 'margin:8px 0 4px' },
+        el('div', { class: 'prompt-fr', lang: 'fr', style: 'font-weight:700' }, question.lemma),
+        question.zh ? el('div', { class: 'prompt-pos', style: 'margin-top:4px' }, question.zh) : null,
+      ),
       question.sentence
-        ? renderVerbContextSentence(question.sentence)
-        : el('div', { class: 'prompt-fr', lang: 'fr' }, question.prompt),
-      question.zh ? el('div', { class: 'prompt-pos', style: 'margin-top:6px' }, question.zh) : null,
-      el('div', { class: 'prompt-pos' }, `主语：${question.subject_label} · 原形：${question.lemma}`),
-      el('div', { class: 'answer-area' }, input, this.dom.inputTools, kbd.shortcutHint, kbd.panel),
-      el('div', { class: 'actions' }, el('span', { class: 'spacer' }), submit),
+        ? el('div', { class: 'paper-inset-box center', style: 'margin:14px auto 4px;max-width:600px' },
+          renderVerbContextSentence(question.sentence))
+        : null,
+      el('div', { class: 'conj-hero-row' },
+        question.subject ? el('span', { class: 'conj-pronoun-chip', lang: 'fr' }, question.subject) : null,
+        input,
+      ),
+      el('div', { class: 'answer-area center', style: 'margin-top:10px' }, this.dom.inputTools, kbd.shortcutHint, kbd.panel),
+      el('div', { class: 'actions', style: 'justify-content:center;margin-top:18px' }, submit),
     );
     this.dom.questionHost.replaceChildren(card);
     this.dom.feedbackHost.replaceChildren();

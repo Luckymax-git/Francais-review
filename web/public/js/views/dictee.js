@@ -438,8 +438,8 @@ export class DicteeView {
       }, '直接键盘输入'),
     );
 
-    const visionAvailable = this.listMeta ? (this.listMeta.vision_available !== false) : true;
-    const llmAvailable = this.listMeta ? Boolean(this.listMeta.llm_available) : true;
+    const visionAvailable = this.cache.meta ? (this.cache.meta.vision_available !== false) : true;
+    const llmAvailable = this.cache.meta ? Boolean(this.cache.meta.llm_available) : true;
 
     let inputSection;
     if (mode === 'photo') {
@@ -587,17 +587,17 @@ export class DicteeView {
 
       el('section', { class: 'card' },
         el('div', { class: 'eyebrow' }, '原文对照与中文翻译'),
-        el('div', { class: 'stack', style: 'gap:12px;margin-top:10px' },
-          el('div', { class: 'card-tight', style: 'background:var(--surface-2);padding:12px;border-radius:10px' },
-            el('div', { class: 'tiny muted', style: 'margin-bottom:4px' }, '标准法语原文'),
-            el('div', { lang: 'fr', style: 'font-size:16px;line-height:1.7' }, session.passage_fr || ''),
+        el('div', { class: 'words-hero-grid', style: 'margin-top:10px' },
+          el('div', { class: 'paper-inset-box' },
+            el('div', { class: 'tiny muted', style: 'margin-bottom:6px;font-weight:700' }, '标准法语原文'),
+            el('div', { lang: 'fr', style: 'font-family:var(--fr);font-size:16.5px;line-height:1.75' }, session.passage_fr || ''),
           ),
-          el('div', { class: 'card-tight', style: 'background:var(--surface-2);padding:12px;border-radius:10px' },
-            el('div', { class: 'tiny muted', style: 'margin-bottom:4px' }, 'Gemini 4 忠实识别结果（你的作答）'),
-            el('div', { lang: 'fr', style: 'font-size:16px;line-height:1.7' }, session.recognized_text || grade.recognized_text || '（无内容）'),
+          el('div', { class: 'paper-inset-box' },
+            el('div', { class: 'tiny muted', style: 'margin-bottom:6px;font-weight:700' }, 'Gemini 4 忠实识别结果（你的作答）'),
+            el('div', { lang: 'fr', style: 'font-family:var(--fr);font-size:16.5px;line-height:1.75' }, session.recognized_text || grade.recognized_text || '（无内容）'),
           ),
-          session.passage_zh ? el('div', { class: 'small muted', style: 'line-height:1.6' }, `参考译文：${session.passage_zh}`) : null,
         ),
+        session.passage_zh ? el('div', { class: 'small muted', style: 'margin-top:12px;line-height:1.65' }, `参考译文：${session.passage_zh}`) : null,
       ),
 
       sentences.length ? el('section', { class: 'card' },
@@ -628,33 +628,43 @@ export class DicteeView {
 
   renderHistoryCard(meta) {
     const list = meta?.sessions || [];
-    return el('section', { class: 'card card-tight' },
-      el('div', { class: 'row-between', style: 'margin-bottom:8px' },
-        el('div', { class: 'eyebrow' }, `历史听写记录（最近 ${list.length} 篇）`),
-        el('span', { class: 'tiny muted' }, '点击任意记录可回看成绩或继续作答'),
+    return el('section', { class: 'card fluide-table-card' },
+      el('div', { class: 'fluide-table-head' },
+        el('div', {},
+          el('div', { class: 'eyebrow', style: 'margin-bottom:2px' }, `历史听写记录（最近 ${list.length} 篇）`),
+          el('span', { class: 'tiny muted' }, '点击任意行回看成绩对照或继续作答'),
+        ),
       ),
       !list.length
-        ? el('p', { class: 'muted small' }, '还没有听写记录，点击上方「生成新听写」开始第一篇吧！')
-        : el('div', { class: 'dictee-history-list' },
-          ...list.map((item) => {
-            const active = this.cache.activeSession?.id === item.id;
-            return el('button', {
-              type: 'button',
-              class: `dictee-history-item ${active ? 'active' : ''}`,
-              onclick: () => this.openHistorySession(item.id),
-            },
-            el('div', { class: 'row', style: 'gap:8px;align-items:center;flex-wrap:wrap' },
-              el('strong', { class: 'small' }, item.title || '法语听写'),
-              el('span', { class: 'badge' }, item.topic_label || item.topic),
-              el('span', { class: 'badge' }, `${item.sentence_count} 句`),
+        ? el('div', { style: 'padding:18px 20px' },
+          el('p', { class: 'muted small' }, '还没有听写记录，点击上方「生成新听写」开始第一篇吧！'))
+        : el('div', { class: 'table-wrap' },
+          el('table', { class: 'fluide-table' },
+            el('thead', {}, el('tr', {},
+              el('th', {}, '听写标题'),
+              el('th', {}, '主题'),
+              el('th', {}, '句数'),
+              el('th', {}, '得分 / 状态'),
+              el('th', {}, '创建时间'),
+            )),
+            el('tbody', {},
+              ...list.map((item) => {
+                const active = this.cache.activeSession?.id === item.id;
+                return el('tr', {
+                  class: 'is-clickable',
+                  style: active ? 'background:var(--accent-soft)' : '',
+                  onclick: () => this.openHistorySession(item.id),
+                },
+                el('td', {}, el('strong', { style: 'font-family:var(--fr)' }, item.title || '法语听写')),
+                el('td', {}, el('span', { class: 'badge' }, item.topic_label || item.topic)),
+                el('td', { class: 'mono' }, `${item.sentence_count} 句`),
+                el('td', {}, item.status === 'graded'
+                  ? el('span', { class: 'badge badge-ok mono' }, `${item.score} 分`)
+                  : el('span', { class: 'badge badge-l2' }, '待作答')),
+                el('td', { class: 'tiny muted mono' }, formatDateTime(item.created_at)));
+              }),
             ),
-            el('div', { class: 'row', style: 'gap:8px;align-items:center' },
-              item.status === 'graded'
-                ? el('span', { class: 'badge badge-ok' }, `${item.score} 分`)
-                : el('span', { class: 'badge badge-l2' }, '待作答'),
-              el('span', { class: 'tiny muted' }, formatDateTime(item.created_at)),
-            ));
-          }),
+          ),
         ),
     );
   }
@@ -664,6 +674,35 @@ export class DicteeView {
     const meta = this.cache.meta;
     const active = this.cache.activeSession;
 
+    if (active) {
+      const sessionBar = el('div', { class: 'session-bar' },
+        el('div', { class: 'session-bar-left' },
+          el('button', {
+            type: 'button',
+            class: 'btn btn-quiet btn-sm',
+            onclick: () => {
+              this.revokeAudioBlob();
+              this.cache.activeSession = null;
+              this.render();
+            },
+          }, '← 听写工坊与历史'),
+          el('span', { class: 'session-bar-title' }, active.title || '法语听写练习'),
+        ),
+        el('div', { class: 'session-bar-right' },
+          el('span', { class: 'badge badge-l1' }, active.topic_label || active.topic),
+          active.status === 'graded'
+            ? el('span', { class: 'badge badge-ok mono' }, `✓ ${active.score} 分`)
+            : el('span', { class: 'badge badge-l3' }, '盲听作答中'),
+        ),
+      );
+      const nodes = [
+        sessionBar,
+        ...this.renderActiveSessionCard(active),
+      ].filter(Boolean);
+      this.container.replaceChildren(el('div', { class: 'page stack' }, ...nodes));
+      return;
+    }
+
     const nodes = [
       this.backBar(),
       pageHead({
@@ -672,10 +711,9 @@ export class DicteeView {
         sub: '全词表出文（≤5% 超纲）→ 三段式单音频 → 手写拍照 Gemini 4 批改',
       }),
       this.renderGeneratorCard(meta),
-      ...(active ? this.renderActiveSessionCard(active) : []),
       this.renderHistoryCard(meta),
     ].filter(Boolean);
 
-    this.container.replaceChildren(el('div', { class: 'page' }, ...nodes));
+    this.container.replaceChildren(el('div', { class: 'page stack' }, ...nodes));
   }
 }
