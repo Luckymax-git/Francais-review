@@ -248,14 +248,14 @@ test('三关闯关状态机：生词全拼+回队、原句挖空、重点生句�
     assert.equal(afterDetail.quiz_runs.length, 3);
 
     // ---------------- 一键收录到第 98 课速背词库（幂等 + 基线隔离） ----------------
-    assert.equal(drill.catalog({ lessonId: 98 }).total, 409, '收录前第 98 课应严格保持 409 词');
+    assert.equal(drill.catalog({ lessonId: 98 }).total, 426, '收录前第 98 课应严格保持 426 词');
     const col1 = articles.collectVocabToDrill('seed-lesson-11', { vocabIds: ['av_1', 'av_14'] });
     assert.equal(col1.added_count, 2);
     const col2 = articles.collectVocabToDrill('seed-lesson-11', { vocabIds: ['av_1', 'av_14'] });
     assert.equal(col2.total_collected, 2, '重复点击收录必须幂等去重');
 
     const catAfter = drill.catalog({ lessonId: 98 });
-    assert.equal(catAfter.total, 411);
+    assert.equal(catAfter.total, 428);
     const customCat = catAfter.categories.find((c) => c.name === '课文生词');
     assert.equal(customCat?.total, 2);
 

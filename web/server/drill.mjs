@@ -459,7 +459,13 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
       const category = String(item.category || '补充名词').trim();
       const accepted = item.lemma === 'micro-ondes'
         ? [...new Set([...f.accepted, 'un four à micro-ondes', 'le four à micro-ondes'])]
-        : f.accepted;
+        : (item.lemma === 'réfrigérateur'
+          ? [...new Set([...f.accepted, 'un frigo', 'le frigo'])]
+          : f.accepted);
+      const note = [
+        f.h_aspire ? 'h aspiré（不省音）' : '',
+        item.lemma === 'réfrigérateur' ? '口语简称：un frigo / le frigo' : '',
+      ].filter(Boolean).join('；');
       return {
         order,
         word_id: wordId,
@@ -477,7 +483,7 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
         accepted,
         grading_rule: 'noun_article',
         rule_hint: '名词 · 必带正确性数冠词',
-        note: f.h_aspire ? 'h aspiré（不省音）' : '',
+        note,
         in_l9: false,
       };
     });

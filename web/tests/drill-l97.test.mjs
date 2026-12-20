@@ -325,7 +325,7 @@ test('中文 TTS 声线 zh_xiaoxiao 不回退法语 Piper，且 prefetch 严格�
   }
 });
 
-test('合并第 97/98 课为统一第 98 课：只保留 31 个小分类（共 409 词）并完整收录住所/家具/方位介词新词', () => {
+test('合并第 97/98 课为统一第 98 课：只保留 31 个小分类（共 426 词）并完整收录住所/家具/方位介词/厨卫新词', () => {
   withTempEnv(({ db, content }) => {
     const drill = createDrillService({ db, content, rng: () => 0.25 });
 
@@ -335,18 +335,18 @@ test('合并第 97/98 课为统一第 98 课：只保留 31 个小分类（共 4
     assert.equal(catFrom97.lesson_id, 98);
     assert.equal(cat98.lesson_id, 98);
     assert.equal(cat98.lessons.length, 1);
-    assert.equal(cat98.total, 409); // 81 原97课 + 257 原98课 + 71 新增住所家具方位介词
+    assert.equal(cat98.total, 426); // 81 原97课 + 257 原98课 + 88 住所家具方位介词厨卫词汇
     assert.equal(cat98.categories.length, 31);
 
     // 验证图片中所有新增分类及合入的家用电器数量均精确无误
     const catByName = new Map(cat98.categories.map((c) => [c.name, c.total]));
     assert.equal(catByName.get('住所类型'), 14);
     assert.equal(catByName.get('楼层'), 8);
-    assert.equal(catByName.get('房间'), 7);
-    assert.equal(catByName.get('家具'), 10);
-    assert.equal(catByName.get('家用电器'), 19); // 15 原补充家电 + 4 新增（cuisinière/machine à laver/télévision/lampe）
-    assert.equal(catByName.get('物品和装饰'), 7);
-    assert.equal(catByName.get('室内与室外'), 5);
+    assert.equal(catByName.get('房间'), 10);
+    assert.equal(catByName.get('家具'), 12);
+    assert.equal(catByName.get('家用电器'), 20); // 15 原补充家电 + 5 新增（cuisinière/machine à laver/télévision/lampe/chauffage）
+    assert.equal(catByName.get('物品和装饰'), 14);
+    assert.equal(catByName.get('室内与室外'), 9);
     assert.equal(catByName.get('方位介词'), 16);
     assert.equal(catByName.get('衣物'), 27);
     assert.equal(catByName.get('颜色'), 35);
@@ -432,11 +432,11 @@ test('合并第 97/98 课为统一第 98 课：只保留 31 个小分类（共 4
   });
 });
 
-test('un rez-de-chaussée 中文精简及全库 409 词无声调全拼判分校验', () => {
+test('un rez-de-chaussée 中文精简及全库 426 词无声调全拼判分校验', () => {
   withTempEnv(({ db, content }) => {
     const drill = createDrillService({ db, content, rng: () => 0.25 });
     const cat98 = drill.catalog({ lessonId: 98 });
-    assert.equal(cat98.items.length, 409);
+    assert.equal(cat98.items.length, 426);
 
     const homeById = new Map((content.lesson98HousingSeed?.items || []).map((it) => [
       `l98-home-${String(it.order).padStart(3, '0')}`,
@@ -453,7 +453,7 @@ test('un rez-de-chaussée 中文精简及全库 409 词无声调全拼判分校�
       assert.equal(gradeDrillChineseAnswer(auRdc, ans).correct, true, `au rez-de-chaussée 应接受 ${ans}`);
     }
 
-    // 检查全库 409 词无遗漏汉字，且每个词条的主中文全拼都能通过判分
+    // 检查全库 426 词无遗漏汉字，且每个词条的主中文全拼都能通过判分
     const byId = new Map(cat98.items.map((it) => [it.word_id, it]));
     const allTexts = [];
     for (const it of content.lesson97Seed.items) allTexts.push(it.sense_zh, it.zh_speech, ...(it.zh_synonyms || []));
@@ -502,5 +502,53 @@ test('un rez-de-chaussée 中文精简及全库 409 词无声调全拼判分校�
     assert.equal(gradeDrillChineseAnswer(findWord('蛤蜊'), 'hali').correct, true);
     assert.equal(gradeDrillChineseAnswer(findWord('抹布'), 'mobu').correct, true);
     assert.equal(gradeDrillChineseAnswer(findWord('抹布'), 'mabu').correct, true);
+
+    // 验证查漏补缺新增 17 词与 6 条同义表达/口语简称（frigo / télé / table de nuit / 书房 / 马桶 / 浴帘）
+    const entree = homeById.get('l98-home-072');
+    assert.equal(gradeDrillAnswer(entree, 'une entrée').correct, true);
+    assert.equal(gradeDrillAnswer(entree, "l'entrée").reason, 'elision_gender');
+    assert.equal(gradeDrillChineseAnswer(entree, '玄关').correct, true);
+    assert.equal(gradeDrillChineseAnswer(entree, 'xuanguan').correct, true);
+    assert.equal(gradeDrillChineseAnswer(entree, '入口').correct, true);
+    assert.equal(gradeDrillChineseAnswer(entree, 'rukou').correct, true);
+
+    const evier = homeById.get('l98-home-084');
+    assert.equal(gradeDrillAnswer(evier, 'un évier').correct, true);
+    assert.equal(gradeDrillAnswer(evier, "l'évier").reason, 'elision_gender');
+    assert.equal(gradeDrillChineseAnswer(evier, '厨房水槽').correct, true);
+    assert.equal(gradeDrillChineseAnswer(evier, 'shuicao').correct, true);
+
+    const newFrCases = [
+      ['l98-home-075', 'une commode'],
+      ['l98-home-076', 'un placard'],
+      ['l98-home-077', 'un chauffage'],
+      ['l98-home-081', 'une douche'],
+      ['l98-home-082', 'une baignoire'],
+      ['l98-home-083', 'un lavabo'],
+      ['l98-home-085', 'un garage'],
+      ['l98-home-086', 'une porte'],
+      ['l98-home-087', 'une fenêtre'],
+      ['l98-home-088', 'un sol'],
+    ];
+    for (const [id, expectedFr] of newFrCases) {
+      assert.equal(gradeDrillAnswer(homeById.get(id), expectedFr).correct, true, `${id} 应接受 ${expectedFr}`);
+    }
+
+    const frigoItem = cat98.items.find((it) => it.answer_display.includes('réfrigérateur'));
+    assert.ok(frigoItem, '应存在 réfrigérateur 词条');
+    const sessFrigo = drill.startSession({ lessonId: 98, wordIds: [frigoItem.word_id] });
+    const qFrigo1 = drill.nextQuestion(sessFrigo.session_id).question;
+    assert.equal(drill.submitAnswer(sessFrigo.session_id, { questionId: qFrigo1.question_id, answer: 'un frigo' }).correct, true);
+    const qFrigo2 = drill.nextQuestion(sessFrigo.session_id).question;
+    assert.equal(drill.submitAnswer(sessFrigo.session_id, { questionId: qFrigo2.question_id, answer: 'le frigo' }).correct, true);
+    assert.equal(gradeDrillAnswer(homeById.get('l98-home-042'), 'une télé').correct, true);
+    assert.equal(gradeDrillAnswer(homeById.get('l98-home-042'), 'la télé').correct, true);
+    assert.equal(gradeDrillAnswer(homeById.get('l98-home-033'), 'une table de nuit').correct, true);
+    assert.equal(gradeDrillChineseAnswer(homeById.get('l98-home-030'), '书房').correct, true);
+    assert.equal(gradeDrillChineseAnswer(homeById.get('l98-home-030'), 'shufang').correct, true);
+    assert.equal(gradeDrillChineseAnswer(homeById.get('l98-home-028'), '马桶').correct, true);
+    assert.equal(gradeDrillChineseAnswer(homeById.get('l98-home-028'), 'matong').correct, true);
+    assert.equal(gradeDrillChineseAnswer(homeById.get('l98-home-049'), '浴帘').correct, true);
+    assert.equal(gradeDrillChineseAnswer(homeById.get('l98-home-049'), 'yulian').correct, true);
   });
 });

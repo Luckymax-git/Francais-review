@@ -346,7 +346,7 @@ export class WordsView {
           el('span', { class: 'badge badge-l2' }, '31 个小分类'),
         ),
         el('h3', { class: 'deck-card-title', style: 'margin-top:2px' },
-          '第 98 课分类速背（409 词）'),
+          '第 98 课分类速背（426 词）'),
         el('p', { class: 'muted tiny', style: 'margin-top:4px;line-height:1.55' },
           '含住所家具方位介词、衣物颜色及生活补充名词，采用无记忆曲线两阶段中法听写速通模式（法译中支持全拼免切输入法）。'),
       ),

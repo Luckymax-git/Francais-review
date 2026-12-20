@@ -203,7 +203,7 @@ export class ActivitiesView {
     const drillExtra = this.cache.extras?.drill;
     const catCount = Array.isArray(drillExtra?.categories) ? drillExtra.categories.length : 31;
     const drillCleared = drillExtra?.cleared_total || 0;
-    const drillTotal = drillExtra?.total || 409;
+    const drillTotal = drillExtra?.total || 426;
     const drillPct = drillTotal > 0 ? Math.min(100, Math.round((drillCleared / drillTotal) * 100)) : 0;
     cards.push(el('article', { class: 'deck-card is-sage activity-dir-card', 'data-activity-id': 'drill' },
       el('div', {},

@@ -377,7 +377,7 @@ export class DrillView {
   async handleResetProgress() {
     const lid = 98;
     const cat = this.cache.selectedCategory || 'all';
-    const total = this.cache.catalog?.total || 409;
+    const total = this.cache.catalog?.total || 426;
     const label = cat === 'all' ? `第 ${lid} 课全部 ${total} 词` : `「${cat}」分类`;
     const ok = await confirmDialog({
       title: `重置${label}过关记录？`,
