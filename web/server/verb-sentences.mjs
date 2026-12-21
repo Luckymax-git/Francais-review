@@ -113,6 +113,20 @@ const VERB_FRAMES = {
   appeler: { tailFr: 'mes amis.', zhAction: '叫我的朋友们', fbFr: 'chez nous.', fbZh: '打电话到我们这儿' },
   décider: { tailFr: 'pour nous.', zhAction: '为我们做决定', fbFr: 'pour nous.', fbZh: '为我们做决定' },
   payer: { tailFr: 'pour nous.', zhAction: '为我们买单', fbFr: 'pour nous.', fbZh: '为我们付款' },
+  // L10
+  sourire: { tailFr: 'souvent.', zhAction: '经常微笑', fbFr: 'avec nous.', fbZh: '和我们一起微笑' },
+  filmer: { tailFr: 'nos amis.', zhAction: '拍摄我们的朋友们', fbFr: 'tout ça.', fbZh: '拍摄这一切' },
+  marcher: { tailFr: 'avec vous.', zhAction: '和您一起散步', fbFr: 'avec vous.', fbZh: '和您一起走路' },
+  rougir: { tailFr: 'vite.', zhAction: '很快脸红', fbFr: 'un peu.', fbZh: '有点儿脸红' },
+  oser: { tailFr: 'parler français.', zhAction: '敢于说法语', fbFr: 'faire ça.', fbZh: '敢于做这件事' },
+  plaire: { tailFr: 'à tout le monde.', zhAction: '让所有人都喜欢', fbFr: 'à vous.', fbZh: '让您喜欢' },
+  envoyer: { tailFr: 'une photo.', zhAction: '发送一张照片', fbFr: 'ça chez vous.', fbZh: '把这个寄到您那儿' },
+  laisser: { tailFr: 'mon sac ici.', zhAction: '把我的包留在这里', fbFr: 'ça ici.', fbZh: '把这个留在这里' },
+  inviter: { tailFr: 'mes amis.', zhAction: '邀请我的朋友们', fbFr: 'nos amis.', fbZh: '邀请我们的朋友' },
+  remercier: { tailFr: 'tout le monde.', zhAction: '感谢所有人', fbFr: 'vous et vos amis.', fbZh: '感谢您和您的朋友' },
+  attendre: { tailFr: 'devant la porte.', zhAction: '在门前等候', fbFr: 'ici avec vous.', fbZh: '和您在这里等候' },
+  // L11
+  rire: { tailFr: 'ensemble.', zhAction: '一起大笑', fbFr: 'avec nous.', fbZh: '和我们一起大笑' },
   // L99 补充动词
   offrir: { tailFr: 'ça pour toi.', zhAction: '为你送上这个', fbFr: 'ça pour toi.', fbZh: '为你送上这个' },
   venir: { tailFr: 'chez nous.', zhAction: '来我们家', fbFr: 'chez nous.', fbZh: '来我们家' },

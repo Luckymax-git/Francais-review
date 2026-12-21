@@ -3,7 +3,7 @@
  * - 列表与课次槽位导航（支持第 1–11 课空位提示，已预置第 11 课《Fille au pair / Journal de Xiaomei》）
  * - 双渠道导入（粘贴法语文本 / 上传或 Ctrl+V 粘贴课文截图走 Gemini 4 OCR 校对）
  * - 流式书卷排版 + 双栏独立滚动 + 零闪烁局部 DOM 更新精读工作台
- * - 支持字号缩放（A-/A+）、生词标亮开关、行间双语开关、译文遮罩（blur-to-reveal）、按需点播朗读与一键收录第 98 课
+ * - 支持字号缩放（A-/A+）、生词标亮开关、行间双语开关、译文遮罩（blur-to-reveal）、按需点播朗读、重新评估超纲词与一键收录对应课次
  * - 三关递进闯关（① 生词/搭配全拼速测 → ② 原句语境挖空 → ③ 重点生句 AI 语义判分，错题回队循环）
  */
 import { api, get, post } from '../api.js';
@@ -208,6 +208,14 @@ function renderInlineSentenceTokens(sentenceFr, vocabList = [], { onVocabClick =
   }
   if (cursor < text.length) nodes.push(document.createTextNode(bindFrenchPunctuation(text.slice(cursor))));
   return nodes;
+}
+
+function targetLessonText(art) {
+  return art?.lesson_no ? `第 ${art.lesson_no} 课` : '第 98 课';
+}
+
+function targetLessonShort(art) {
+  return art?.lesson_no ? `第${art.lesson_no}课` : '98课';
 }
 
 const FONT_SCALE_KEY = 'fr_article_font_scale';
@@ -540,6 +548,51 @@ export class ArticlesView {
     }
   }
 
+  refreshReaderVocabDom() {
+    const art = this.cache.activeArticle;
+    if (!art || !this.readerRefs) return;
+    const pinnedSet = new Set(art.pinned_sentences || []);
+    const sentences = art.analysis?.sentences || [];
+    for (const s of sentences) {
+      const sentEl = this.readerRefs.sentEls?.get(Number(s.index));
+      if (!sentEl) continue;
+      const isKey = Boolean(s.is_key_sentence || pinnedSet.has(Number(s.index)));
+      const children = [
+        ...renderInlineSentenceTokens(s.fr, s.vocab || [], {
+          onVocabClick: (lemma) => this.selectSentence(Number(s.index), { scroll: false, focusLemma: lemma }),
+        }),
+      ];
+      if (isKey) children.push(el('span', { class: 'article-key-dot', title: '重点生句' }, '★'));
+      sentEl.replaceChildren(...children);
+    }
+    this.updateToolbarCollectState();
+    this.renderInspector(this.cache.selectedIndex);
+    this.updateVocabDrawer();
+  }
+
+  async reEvaluateVocab(triggerBtn = null) {
+    const art = this.cache.activeArticle;
+    if (!art || this.busy) return;
+    this.busy = true;
+    setBusy(triggerBtn, true, '评估中…');
+    try {
+      const { data } = await post(`/api/articles/${encodeURIComponent(art.id)}/re-evaluate`, {});
+      this.cache.activeArticle = data;
+      toast(`已重新评估超纲词：当前剩余 ${data.unknown_vocab_count} 个超纲词`, { type: 'ok' });
+      if (!this.mounted) return;
+      if (this.readerRefs) {
+        this.refreshReaderVocabDom();
+      } else {
+        this.renderReader();
+      }
+    } catch (error) {
+      toast(error?.message || '重新评估超纲词失败', { type: 'err' });
+    } finally {
+      this.busy = false;
+      setBusy(triggerBtn, false);
+    }
+  }
+
   async collectVocab(vocabIds = [], triggerBtn = null) {
     const art = this.cache.activeArticle;
     if (!art || this.busy) return;
@@ -549,16 +602,27 @@ export class ArticlesView {
       const { data } = await post(`/api/articles/${encodeURIComponent(art.id)}/collect-vocab`, {
         vocab_ids: vocabIds,
       });
-      const collectedSet = new Set(data.collected_word_ids || []);
-      for (const v of art.analysis?.vocab_list || []) {
-        if (collectedSet.has(v.custom_word_id)) v.collected = true;
+      if (data.article) {
+        this.cache.activeArticle = data.article;
+      } else {
+        const collectedSet = new Set(data.collected_word_ids || []);
+        for (const v of art.analysis?.vocab_list || []) {
+          if (collectedSet.has(v.custom_word_id)) {
+            v.collected = true;
+            v.is_unknown = false;
+          }
+        }
       }
-      toast(`已收录 ${data.added_count} 个生词到第 98 课「课文生词」速背库`, { type: 'ok' });
+      const label = data.target_label || targetLessonText(art);
+      toast(
+        data.added_count > 0
+          ? `已收录 ${data.added_count} 个生词到${label}速背词库`
+          : `所选词汇已在${label}词库中`,
+        { type: 'ok' },
+      );
       if (!this.mounted) return;
       if (this.readerRefs) {
-        this.updateToolbarCollectState();
-        this.renderInspector(this.cache.selectedIndex);
-        this.updateVocabDrawer();
+        this.refreshReaderVocabDom();
       } else {
         this.renderReader();
       }
@@ -573,7 +637,7 @@ export class ArticlesView {
   async handleDeleteArticle(article) {
     const ok = await confirmDialog({
       title: `删除文章「${article.title}」？`,
-      body: '将移除本篇文章的逐句分析与闯关记录；已收录进第 98 课的生词不会受影响。',
+      body: '将移除本篇文章的逐句分析与闯关记录；已收录进对应课次词库的生词不会受影响。',
       confirmLabel: '确认删除',
       danger: true,
     });
@@ -1056,11 +1120,13 @@ export class ArticlesView {
     const btn = this.readerRefs?.collectBtn;
     if (!art || !btn) return;
     const vocabList = art.analysis?.vocab_list || [];
-    const unknownCount = vocabList.filter((v) => v.is_unknown !== false).length;
-    const uncollected = vocabList.filter((v) => v.is_unknown !== false && !v.collected).length;
+    const unknownList = vocabList.filter((v) => v.is_unknown !== false);
+    const uncollected = unknownList.filter((v) => !v.collected).length;
+    const shortTarget = targetLessonShort(art);
+    btn.disabled = uncollected === 0;
     btn.textContent = uncollected > 0
-      ? `+ 收录 ${uncollected} 生词至98课`
-      : `生词已全部收录 (${unknownCount}) ✓`;
+      ? `+ 收录 ${uncollected} 超纲词至${shortTarget}`
+      : `超纲词已全部入${shortTarget} ✓`;
   }
 
   updateVocabDrawer() {
@@ -1068,12 +1134,15 @@ export class ArticlesView {
     const grid = this.readerRefs?.drawerGrid;
     if (!art || !grid) return;
     const vocabList = art.analysis?.vocab_list || [];
+    const shortTarget = targetLessonShort(art);
     grid.replaceChildren(
-      ...vocabList.map((v) => el('div', { class: `drill-catalog-row ${v.collected ? 'cleared' : ''}` },
+      ...vocabList.map((v) => el('div', { class: `drill-catalog-row ${v.collected || v.is_unknown === false ? 'cleared' : ''}` },
         el('div', {},
           el('span', { class: 'drill-fr-word', lang: 'fr' }, v.answer_display || v.surface),
           el('span', { class: 'muted tiny', style: 'margin-left:8px' }, v.meaning_zh),
-          v.collected ? el('span', { class: 'badge badge-ok', style: 'margin-left:8px' }, '已入第98课') : null,
+          v.collected
+            ? el('span', { class: 'badge badge-ok', style: 'margin-left:8px' }, `已在${shortTarget}`)
+            : el('span', { class: `badge ${v.is_unknown !== false ? 'badge-l3' : 'badge-ok'}`, style: 'margin-left:8px' }, v.is_unknown !== false ? '超纲' : '课内已覆盖'),
         ),
         el('div', { class: 'muted tiny' }, `第 ${(v.sentence_indices || []).join(', ')} 句 · ${v.pos || ''}`),
       )),
@@ -1127,6 +1196,7 @@ export class ArticlesView {
 
     const isPinned = pinnedSet.has(Number(s.index));
     const isKey = Boolean(s.is_key_sentence || isPinned);
+    const shortTarget = targetLessonShort(art);
     const vocabByLemma = new Map(vocabList.map((v) => [String(v.lemma || v.surface).toLowerCase(), v]));
 
     let focusedRow = null;
@@ -1135,12 +1205,13 @@ export class ArticlesView {
         ...s.vocab.map((v) => {
           const lemmaKey = String(v.lemma || v.surface).toLowerCase();
           const master = vocabByLemma.get(lemmaKey);
-          const isCollected = Boolean(master?.collected);
+          const isCollected = Boolean(master?.collected ?? v.collected);
+          const isUnknown = (master ? master.is_unknown : v.is_unknown) !== false;
           const isFocused = Boolean(focusLemma && lemmaKey === String(focusLemma).toLowerCase());
           const row = el('div', { class: `article-vocab-row ${isFocused ? 'is-focused-vocab' : ''}` },
             el('div', { class: 'row-between', style: 'gap:8px;flex-wrap:nowrap;align-items:flex-start' },
               el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center;flex:1;min-width:0' },
-                el('span', { class: `badge ${v.is_unknown !== false ? 'badge-l3' : ''}` }, v.is_unknown !== false ? '超纲' : '搭配'),
+                el('span', { class: `badge ${isUnknown ? 'badge-l3' : 'badge-ok'}` }, isUnknown ? '超纲' : (isCollected ? shortTarget : '课内/搭配')),
                 el('strong', { lang: 'fr' }, master?.answer_display || v.surface),
                 v.pos ? el('span', { class: 'tiny muted' }, v.pos) : null,
                 el('span', { class: 'article-zh-reveal', onclick: (e) => e.currentTarget.classList.toggle('is-unblurred') }, `— ${v.meaning_zh}`),
@@ -1164,7 +1235,7 @@ export class ArticlesView {
                     class: `btn btn-sm ${isCollected ? 'btn-ok' : 'btn-quiet'}`,
                     disabled: isCollected,
                     onclick: (e) => this.collectVocab([master.id], e.currentTarget),
-                  }, isCollected ? '已入98课 ✓' : '+ 98课')
+                  }, isCollected ? `已在${shortTarget} ✓` : `+ ${shortTarget}`)
                   : null,
               ),
             ),
@@ -1334,6 +1405,13 @@ export class ArticlesView {
       blurBtn,
     );
 
+    const reEvalBtn = el('button', {
+      class: 'btn btn-quiet btn-sm',
+      type: 'button',
+      title: '对照当前完整词库（含已导课次与第98课）重新判定超纲词',
+      onclick: (e) => this.reEvaluateVocab(e.currentTarget),
+    }, '重评超纲');
+
     const collectBtn = el('button', {
       class: 'btn btn-quiet btn-sm',
       type: 'button',
@@ -1357,6 +1435,7 @@ export class ArticlesView {
       ),
       el('div', { class: 'article-toolbar-right' },
         fontGroup,
+        reEvalBtn,
         collectBtn,
         el('button', {
           class: 'btn btn-primary btn-sm',

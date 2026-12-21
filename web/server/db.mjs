@@ -2583,3 +2583,42 @@ export function applyCuratedSeed(db, seed) {
 
   return { applied: true, lessons: lessonsAdded, words: wordsAdded, verbs: verbsAdded, verb_forms: formsAdded };
 }
+
+/**
+ * 与第 98 课同义重复的主课（L8–L11）词条 ID；严禁包含异义同形词（imp-l7-40 café 咖啡馆、imp-l8-32 entrée 头盘、imp-l11-24 toilette 梳妆台）。
+ */
+export const CURATED_L98_DUPLICATE_WORD_IDS = [
+  'imp-l8-4', 'imp-l8-5', 'imp-l8-6', 'imp-l8-15', 'imp-l8-16', 'imp-l8-17', 'imp-l8-19', 'imp-l8-22',
+  'imp-l8-33', 'imp-l8-37', 'imp-l8-38', 'imp-l8-39', 'imp-l8-40', 'imp-l8-41', 'imp-l8-45', 'imp-l8-49',
+  'imp-l8-56', 'imp-l8-59', 'imp-l8-60', 'imp-l8-69', 'imp-l8-70', 'imp-l8-71', 'imp-l8-83', 'imp-l8-84',
+  'imp-l8-85', 'imp-l8-86', 'imp-l8-87', 'imp-l8-88', 'imp-l8-89', 'imp-l8-90', 'imp-l8-91', 'imp-l8-92',
+  'imp-l8-93', 'imp-l8-94', 'imp-l8-95', 'imp-l8-96', 'imp-l8-97', 'imp-l8-99', 'imp-l8-100', 'imp-l8-101',
+  'imp-l8-102', 'imp-l8-103', 'imp-l8-104', 'imp-l8-105', 'imp-l8-106', 'imp-l8-107', 'imp-l8-109', 'imp-l8-110',
+  'imp-l8-111', 'imp-l8-112', 'imp-l8-113', 'imp-l8-115', 'imp-l8-117', 'imp-l8-118',
+  'imp-l9-3', 'imp-l9-5', 'imp-l9-10', 'imp-l9-11', 'imp-l9-13', 'imp-l9-14',
+  'imp-l9-23', 'imp-l9-24', 'imp-l9-25', 'imp-l9-26', 'imp-l9-51',
+  'imp-l10-4', 'imp-l10-5', 'imp-l10-6', 'imp-l10-7', 'imp-l10-9', 'imp-l10-10', 'imp-l10-14', 'imp-l10-24',
+  'imp-l11-2', 'imp-l11-5', 'imp-l11-6', 'imp-l11-7', 'imp-l11-8', 'imp-l11-9', 'imp-l11-18', 'imp-l11-21',
+  'imp-l11-22', 'imp-l11-25', 'imp-l11-29', 'imp-l11-30', 'imp-l11-31', 'imp-l11-32', 'imp-l11-34', 'imp-l11-35',
+  'imp-l11-36',
+];
+
+/**
+ * 幂等软删除既有 SQLite 库中与第 98 课同义重复的主课扩展词条，绝不误删手工新增词条或异义词。
+ */
+export function dedupeMainLessonOverlapsWithL98(db) {
+  const ts = nowIso();
+  let removed = 0;
+  withTransaction(db, () => {
+    const stmt = db.prepare(`
+      UPDATE word_senses
+      SET deleted_at = COALESCE(deleted_at, ?), updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL AND COALESCE(content_origin, '') != 'manual'
+    `);
+    for (const id of CURATED_L98_DUPLICATE_WORD_IDS) {
+      const res = stmt.run(ts, ts, id);
+      removed += Number(res.changes || 0);
+    }
+  });
+  return { removed };
+}

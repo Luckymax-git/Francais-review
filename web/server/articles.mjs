@@ -2,13 +2,16 @@
  * 文章分析（精读）服务：
  * - 预置第 11 课《Fille au pair / Journal de Xiaomei》至 SQLite（不消耗 API）
  * - 支持文本粘贴与 Gemini 4 Vision 截图 OCR 提取导入，按课次归档（第 1–11 课 + 自由文章）
- * - 自动对照当前完整已学词库（L1–L9 + L98 + L99）预标候选超纲词，分片调用 LLM 生成逐句精讲
+ * - 自动对照当前完整已学词库（L1–L11 + L98 + L99）实时评估超纲词，分片调用 LLM 生成逐句精讲
  * - 三关递进闯关状态机（① 生词/搭配全拼速测 → ② 原句语境挖空 → ③ 重点生句 AI 语义判分，错题回队循环）
- * - 支持将文章生词一键收录至第 98 课速背词库（drill_custom_words）
+ * - 支持将文章生词一键收录至对应课次（主课直接入 `word_senses` 对应第 N 课，自由文章入第 98 课 `drill_custom_words`）
  */
 import crypto from 'node:crypto';
 import { comparisonKey, nfc, stripAccents, tokenizeFrench, truncate } from './text.mjs';
 import { gradeDrillAnswer, gradeDrillChineseAnswer } from './drill.mjs';
+import { hydrateContentFromDb } from './content.mjs';
+import { wordNaturalKey, withTransaction } from './db.mjs';
+import { nounAcceptedAnswers, elidesNoun } from './nouns.mjs';
 import { shuffle } from './utils.mjs';
 
 const CHUNK_SIZE = 6;
@@ -207,30 +210,103 @@ export function createArticleService({ db, content, llm = null, logger = null, r
 
   ensureSeeded();
 
-  function buildKnownFormSet() {
+  function stripLeadingFrenchArticle(raw) {
+    let s = nfc(String(raw || '')).trim();
+    s = s.replace(/^(?:de\s+la\s+|de\s+l['’]\s*|d['’]\s*|un\s+|une\s+|des\s+|les?\s+|la\s+|du\s+|l['’]\s*)/i, '').trim();
+    return s;
+  }
+
+  function lessonWordIdFor(lessonNo, lemma) {
+    const key = comparisonKey(lemma || 'word') || 'word';
+    const hash = crypto.createHash('sha256').update(key).digest('hex').slice(0, 8);
+    return `art-l${Number(lessonNo)}-${hash}`;
+  }
+
+  function buildLiveVocabContext() {
     const base = content?.buildLexicon ? content.buildLexicon({ maxLesson: 999 }) : { forms: new Set() };
     const known = new Set(base.forms || []);
-    for (const w of COMMON_FRENCH_STOPWORDS) known.add(w);
+    const exactKeys = new Set();
+    const byLesson = new Map();
+    for (const w of COMMON_FRENCH_STOPWORDS) {
+      known.add(w);
+      exactKeys.add(comparisonKey(w));
+    }
+
+    const addExact = (text) => {
+      const k = comparisonKey(String(text || '').trim());
+      if (k) exactKeys.add(k);
+    };
 
     try {
+      const wordRows = db.prepare(`
+        SELECT id, lesson_id, lemma, feminine_form, plural_form, answer_display, kind
+        FROM word_senses
+        WHERE deleted_at IS NULL AND COALESCE(draft, 0) = 0
+      `).all();
+      for (const w of wordRows) {
+        if (w.kind === 'proper') continue;
+        addTokensToSet(known, w.lemma);
+        addTokensToSet(known, w.feminine_form);
+        addTokensToSet(known, w.plural_form);
+        addTokensToSet(known, w.answer_display);
+        addExact(w.lemma);
+        addExact(w.feminine_form);
+        addExact(w.plural_form);
+        const bareDisp = stripLeadingFrenchArticle(w.answer_display);
+        if (bareDisp) addExact(bareDisp);
+
+        const lid = Number(w.lesson_id);
+        if (Number.isInteger(lid) && lid >= 1 && lid < 90) {
+          if (!byLesson.has(lid)) byLesson.set(lid, new Map());
+          const map = byLesson.get(lid);
+          const k1 = comparisonKey(w.lemma);
+          const k2 = comparisonKey(bareDisp);
+          const k3 = comparisonKey(w.answer_display);
+          if (k1 && !map.has(k1)) map.set(k1, w.id);
+          if (k2 && !map.has(k2)) map.set(k2, w.id);
+          if (k3 && !map.has(k3)) map.set(k3, w.id);
+        }
+      }
       for (const r of db.prepare('SELECT form FROM word_forms').all()) addTokensToSet(known, r.form);
-      for (const r of db.prepare('SELECT form FROM verb_forms').all()) addTokensToSet(known, r.form);
+      for (const v of db.prepare('SELECT lemma FROM verbs').all()) {
+        addTokensToSet(known, v.lemma);
+        addExact(v.lemma);
+      }
+      for (const r of db.prepare('SELECT form FROM verb_forms').all()) {
+        addTokensToSet(known, r.form);
+        addExact(r.form);
+      }
+      for (const r of db.prepare('SELECT lemma, answer_display FROM drill_custom_words').all()) {
+        addTokensToSet(known, r.lemma);
+        addTokensToSet(known, r.answer_display);
+        addExact(r.lemma);
+        const bare = stripLeadingFrenchArticle(r.answer_display);
+        if (bare) addExact(bare);
+      }
     } catch { /* ignore */ }
 
     for (const it of content?.lesson97Seed?.items || []) {
       addTokensToSet(known, it.lemma);
       addTokensToSet(known, it.feminine_form);
       addTokensToSet(known, it.plural_form);
+      addExact(it.lemma);
+      addExact(it.feminine_form);
+      addExact(it.plural_form);
       for (const acc of it.accepted || []) addTokensToSet(known, acc);
     }
     for (const it of content?.lesson98HousingSeed?.items || []) {
       addTokensToSet(known, it.lemma);
       addTokensToSet(known, it.answer_display);
+      addExact(it.lemma);
+      const bare = stripLeadingFrenchArticle(it.answer_display);
+      if (bare) addExact(bare);
       for (const acc of it.accepted || []) addTokensToSet(known, acc);
     }
     for (const it of content?.supplementaryNounsSeed?.items || []) {
       addTokensToSet(known, it.lemma);
       addTokensToSet(known, it.plural_form);
+      addExact(it.lemma);
+      addExact(it.plural_form);
     }
 
     for (const w of content?.words || []) {
@@ -238,6 +314,9 @@ export function createArticleService({ db, content, llm = null, logger = null, r
       addTokensToSet(known, w.lemma);
       addTokensToSet(known, w.feminine_form);
       addTokensToSet(known, w.plural_form);
+      addExact(w.lemma);
+      addExact(w.feminine_form);
+      addExact(w.plural_form);
       const pos = String(w.pos_raw || '');
       if (/^n\.|^adj\./i.test(pos)) {
         for (const baseTok of tokenizeFrench(w.lemma)) {
@@ -253,7 +332,93 @@ export function createArticleService({ db, content, llm = null, logger = null, r
         }
       }
     }
-    return known;
+
+    const customWordIds = collectedWordIdSet();
+    return { knownTokens: known, knownExactKeys: exactKeys, byLesson, customWordIds };
+  }
+
+  function buildKnownFormSet() {
+    return buildLiveVocabContext().knownTokens;
+  }
+
+  function isTokenCovered(tok, knownTokens) {
+    if (!tok || knownTokens.has(tok)) return true;
+    if (tok.endsWith('s') && tok.length > 2 && knownTokens.has(tok.slice(0, -1))) return true;
+    if (tok.endsWith('e') && tok.length > 2 && knownTokens.has(tok.slice(0, -1))) return true;
+    return false;
+  }
+
+  function evaluateVocabEntry(v, lessonNo, vocabCtx) {
+    const rawLemma = String(v?.lemma || v?.surface || '').trim();
+    const bare = stripLeadingFrenchArticle(rawLemma);
+    const kLemma = comparisonKey(rawLemma);
+    const kBare = comparisonKey(bare);
+
+    let isKnown = vocabCtx.knownExactKeys.has(kLemma) || (kBare && vocabCtx.knownExactKeys.has(kBare));
+    if (!isKnown) {
+      const tokens = tokenizeFrench(bare || rawLemma || v?.surface || '');
+      if (tokens.length > 0 && tokens.every((t) => isTokenCovered(t, vocabCtx.knownTokens))) {
+        isKnown = true;
+      }
+    }
+
+    const hasMainLesson = Number.isInteger(lessonNo) && lessonNo >= 1 && lessonNo < 90;
+    const targetLessonNo = hasMainLesson ? lessonNo : 98;
+    let collected = false;
+    let targetWordId = customWordIdFor(rawLemma);
+
+    if (hasMainLesson) {
+      const lessonMap = vocabCtx.byLesson.get(lessonNo);
+      const hitId = (lessonMap && (lessonMap.get(kLemma) || (kBare && lessonMap.get(kBare)))) || null;
+      if (hitId) {
+        collected = true;
+        targetWordId = hitId;
+      } else {
+        targetWordId = lessonWordIdFor(lessonNo, bare || rawLemma);
+      }
+    } else {
+      collected = vocabCtx.customWordIds.has(targetWordId);
+    }
+
+    return {
+      ...v,
+      is_unknown: !isKnown,
+      collected,
+      custom_word_id: targetWordId,
+      target_lesson_no: targetLessonNo,
+    };
+  }
+
+  function evaluateAnalysisVocab(analysis, lessonNo, vocabCtx) {
+    const rawList = Array.isArray(analysis?.vocab_list) ? analysis.vocab_list : [];
+    const evalVocabList = rawList.map((v) => evaluateVocabEntry(v, lessonNo, vocabCtx));
+    const byKey = new Map();
+    for (const v of evalVocabList) {
+      const k1 = comparisonKey(v.lemma || v.surface);
+      const k2 = comparisonKey(stripLeadingFrenchArticle(v.lemma || v.surface));
+      if (k1) byKey.set(k1, v);
+      if (k2 && !byKey.has(k2)) byKey.set(k2, v);
+    }
+
+    const sentences = (Array.isArray(analysis?.sentences) ? analysis.sentences : []).map((s) => ({
+      ...s,
+      vocab: (Array.isArray(s.vocab) ? s.vocab : []).map((sv) => {
+        const master = byKey.get(comparisonKey(sv.lemma || sv.surface))
+          || byKey.get(comparisonKey(stripLeadingFrenchArticle(sv.lemma || sv.surface)));
+        const evaluated = evaluateVocabEntry(sv, lessonNo, vocabCtx);
+        return {
+          ...evaluated,
+          is_unknown: master ? master.is_unknown : evaluated.is_unknown,
+          collected: master ? master.collected : evaluated.collected,
+        };
+      }),
+    }));
+
+    return {
+      ...analysis,
+      sentences,
+      vocab_list: evalVocabList,
+    };
   }
 
   function detectUnknownTokens(sentenceFr, knownForms) {
@@ -304,8 +469,10 @@ export function createArticleService({ db, content, llm = null, logger = null, r
     return set;
   }
 
-  function summarizeRow(row) {
-    const analysis = safeJsonParse(row.analysis_json, {});
+  function summarizeRow(row, vocabCtx = null) {
+    const rawAnalysis = safeJsonParse(row.analysis_json, {});
+    const lessonNo = row.lesson_no === null || row.lesson_no === undefined ? null : Number(row.lesson_no);
+    const analysis = vocabCtx ? evaluateAnalysisVocab(rawAnalysis, lessonNo, vocabCtx) : rawAnalysis;
     const sections = Array.isArray(analysis.sections) ? analysis.sections : [];
     const sectionTitles = sections.map((s) => String(s?.title || '').trim()).filter(Boolean);
     const sentences = Array.isArray(analysis.sentences) ? analysis.sentences : [];
@@ -319,7 +486,7 @@ export function createArticleService({ db, content, llm = null, logger = null, r
 
     return {
       id: row.id,
-      lesson_no: row.lesson_no === null || row.lesson_no === undefined ? null : Number(row.lesson_no),
+      lesson_no: lessonNo,
       title: row.title,
       source_type: row.source_type || 'text',
       summary_zh: analysis.summary_zh || '',
@@ -344,11 +511,12 @@ export function createArticleService({ db, content, llm = null, logger = null, r
 
   function listArticles() {
     ensureSeeded();
+    const vocabCtx = buildLiveVocabContext();
     const rows = db.prepare(`
       SELECT * FROM article_analyses
       ORDER BY CASE WHEN lesson_no IS NULL THEN 9999 ELSE lesson_no END ASC, created_at ASC
     `).all();
-    const articles = rows.map(summarizeRow);
+    const articles = rows.map((r) => summarizeRow(r, vocabCtx));
 
     const byLesson = new Map();
     for (const a of articles) {
@@ -400,10 +568,12 @@ export function createArticleService({ db, content, llm = null, logger = null, r
     ensureSeeded();
     const row = db.prepare('SELECT * FROM article_analyses WHERE id = ?').get(String(id || ''));
     if (!row) throw Object.assign(new Error('article_not_found'), { status: 404 });
-    const analysis = safeJsonParse(row.analysis_json, { summary_zh: '', sections: [], sentences: [], vocab_list: [] });
+    const vocabCtx = buildLiveVocabContext();
+    const rawAnalysis = safeJsonParse(row.analysis_json, { summary_zh: '', sections: [], sentences: [], vocab_list: [] });
+    const lessonNo = row.lesson_no === null || row.lesson_no === undefined ? null : Number(row.lesson_no);
+    const analysis = evaluateAnalysisVocab(rawAnalysis, lessonNo, vocabCtx);
     const pinned = safeJsonParse(row.pinned_sentences_json, []);
     const stageStatus = safeJsonParse(row.stage_status_json, {});
-    const collected = collectedWordIdSet();
     const quizRuns = db.prepare(`
       SELECT id, stage, total_items, total_attempts, wrong_count, passed, duration_ms, created_at
       FROM article_quiz_runs WHERE article_id = ? ORDER BY created_at DESC LIMIT 10
@@ -412,7 +582,7 @@ export function createArticleService({ db, content, llm = null, logger = null, r
     const siblingRows = row.lesson_no !== null && row.lesson_no !== undefined
       ? db.prepare('SELECT * FROM article_analyses WHERE lesson_no = ? ORDER BY created_at ASC').all(Number(row.lesson_no))
       : [];
-    const lessonSiblings = siblingRows.map(summarizeRow).map((s) => ({
+    const lessonSiblings = siblingRows.map((r) => summarizeRow(r, vocabCtx)).map((s) => ({
       id: s.id,
       title: s.title,
       section_titles: s.section_titles,
@@ -420,14 +590,8 @@ export function createArticleService({ db, content, llm = null, logger = null, r
       stage_status: s.stage_status,
     }));
 
-    const vocabList = (Array.isArray(analysis.vocab_list) ? analysis.vocab_list : []).map((v) => ({
-      ...v,
-      custom_word_id: customWordIdFor(v.lemma || v.surface),
-      collected: collected.has(customWordIdFor(v.lemma || v.surface)),
-    }));
-
     return {
-      ...summarizeRow(row),
+      ...summarizeRow(row, vocabCtx),
       raw_text: row.raw_text,
       pinned_sentences: Array.isArray(pinned) ? pinned.map((n) => Number(n)) : [],
       lesson_siblings: lessonSiblings,
@@ -440,7 +604,7 @@ export function createArticleService({ db, content, llm = null, logger = null, r
         summary_zh: analysis.summary_zh || '',
         sections: Array.isArray(analysis.sections) ? analysis.sections : [],
         sentences: Array.isArray(analysis.sentences) ? analysis.sentences : [],
-        vocab_list: vocabList,
+        vocab_list: Array.isArray(analysis.vocab_list) ? analysis.vocab_list : [],
       },
       quiz_runs: quizRuns,
     };
@@ -776,6 +940,49 @@ export function createArticleService({ db, content, llm = null, logger = null, r
     return { deleted: true, id: existing.id };
   }
 
+  function reEvaluateArticle(articleId) {
+    ensureSeeded();
+    const row = db.prepare('SELECT * FROM article_analyses WHERE id = ?').get(String(articleId || ''));
+    if (!row) throw Object.assign(new Error('article_not_found'), { status: 404 });
+    const rawAnalysis = safeJsonParse(row.analysis_json, { summary_zh: '', sections: [], sentences: [], vocab_list: [] });
+    const unknownBefore = (Array.isArray(rawAnalysis.vocab_list) ? rawAnalysis.vocab_list : [])
+      .filter((v) => v.is_unknown !== false).length;
+    const lessonNo = row.lesson_no === null || row.lesson_no === undefined ? null : Number(row.lesson_no);
+    const vocabCtx = buildLiveVocabContext();
+    const evaluated = evaluateAnalysisVocab(rawAnalysis, lessonNo, vocabCtx);
+    const storedVocabList = evaluated.vocab_list.map(({ collected, target_lesson_no, ...rest }) => rest);
+    const storedSentences = evaluated.sentences.map((s) => ({
+      ...s,
+      vocab: (s.vocab || []).map(({ collected, custom_word_id, target_lesson_no, ...rest }) => rest),
+    }));
+    const persisted = {
+      ...rawAnalysis,
+      sentences: storedSentences,
+      vocab_list: storedVocabList,
+    };
+    db.prepare('UPDATE article_analyses SET analysis_json = ?, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(persisted), nowIso(), row.id);
+    const updated = getArticle(row.id);
+    return {
+      ...updated,
+      unknown_before: unknownBefore,
+      unknown_after: updated.unknown_vocab_count,
+    };
+  }
+
+  function inferLessonPosLabel(pos, gender) {
+    if (/^v\./i.test(pos)) return '动词';
+    if (/^adj\./i.test(pos)) return '形容词';
+    if (/^adv\./i.test(pos)) return '副词';
+    if (/^pr[ée]p\./i.test(pos)) return '介词';
+    if (/^n\./i.test(pos)) {
+      if (gender === 'f') return '名词（阴性）';
+      if (gender === 'm') return '名词（阳性）';
+      return '名词';
+    }
+    return '短语/表达';
+  }
+
   function collectVocabToDrill(articleId, { vocabIds = [] } = {}) {
     const article = getArticle(articleId);
     const list = article.analysis.vocab_list || [];
@@ -783,16 +990,180 @@ export function createArticleService({ db, content, llm = null, logger = null, r
       ? new Set(vocabIds.map((x) => String(x)))
       : null;
 
-    let targets = targetSet
+    const targets = targetSet
       ? list.filter((v) => targetSet.has(v.id))
-      : list.filter((v) => v.is_unknown !== false);
-    if (!targetSet && !targets.length) targets = list;
+      : list.filter((v) => v.is_unknown !== false && !v.collected);
+
+    const hasMainLesson = Number.isInteger(article.lesson_no) && article.lesson_no >= 1 && article.lesson_no < 90;
+    const targetLessonNo = hasMainLesson ? article.lesson_no : 98;
+    const targetLabel = hasMainLesson ? `第 ${article.lesson_no} 课` : '第 98 课「课文生词」';
+
     if (!targets.length) {
-      return { added_count: 0, total_collected: 0, collected_word_ids: [] };
+      return {
+        added_count: 0,
+        total_collected: 0,
+        collected_word_ids: [],
+        target_lesson_no: targetLessonNo,
+        target_label: targetLabel,
+        article,
+      };
     }
 
-    const subGroup = article.lesson_no ? `第 ${article.lesson_no} 课` : truncate(article.title, 18);
     const ts = nowIso();
+    const collectedIds = [];
+    let addedCount = 0;
+
+    if (hasMainLesson) {
+      const lessonNo = article.lesson_no;
+      withTransaction(db, () => {
+        db.prepare(`
+          INSERT OR IGNORE INTO lessons (id, title, theme, grammar_tags, unlocked, unlocked_at, unlock_source)
+          VALUES (?, ?, ?, '[]', 1, ?, 'canonical')
+        `).run(lessonNo, `第 ${lessonNo} 课`, `第 ${lessonNo} 课`, ts);
+
+        const maxOrderRow = db.prepare(`
+          SELECT COALESCE(MAX(in_lesson_order), 0) AS max_order
+          FROM word_senses WHERE lesson_id = ?
+        `).get(lessonNo);
+        let nextOrder = Number(maxOrderRow?.max_order || 0);
+
+        const findById = db.prepare('SELECT id FROM word_senses WHERE id = ? AND deleted_at IS NULL');
+        const findByNKey = db.prepare('SELECT id FROM word_senses WHERE natural_key = ? AND deleted_at IS NULL');
+        const existingLessonRows = db.prepare(`
+          SELECT id, lemma, answer_display FROM word_senses WHERE lesson_id = ? AND deleted_at IS NULL
+        `).all(lessonNo);
+        const existingLessonKeys = new Map();
+        for (const r of existingLessonRows) {
+          const k1 = comparisonKey(r.lemma);
+          const k2 = comparisonKey(stripLeadingFrenchArticle(r.answer_display));
+          if (k1) existingLessonKeys.set(k1, r.id);
+          if (k2 && !existingLessonKeys.has(k2)) existingLessonKeys.set(k2, r.id);
+        }
+
+        const insertWord = db.prepare(`
+          INSERT INTO word_senses (
+            id, lesson_id, in_lesson_order, lemma, pos_raw, pos_label, kind, entry_type,
+            gender, gender_applicable, article_mode, answer_display, accepted_json,
+            accepted_article_variants, sense_zh, grammar_tags, source, content_origin,
+            h_aspire, h_aspire_state, note, phrase, content_status, review_status,
+            enrichment_status, draft, natural_key, updated_at
+          ) VALUES (
+            ?, ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, '[]', 'canonical', 'article_collect',
+            0, ?, ?, ?, 'ready', 'active',
+            'not_needed', 0, ?, ?
+          )
+        `);
+        const deleteForms = db.prepare('DELETE FROM word_forms WHERE word_id = ?');
+        const insertForm = db.prepare('INSERT INTO word_forms (word_id, form, form_type) VALUES (?, ?, ?)');
+
+        for (const v of targets) {
+          const rawLemma = String(v.lemma || v.surface || '').trim();
+          const pos = String(v.pos || 'expr.').trim();
+          const gender = ['m', 'f', 'none'].includes(String(v.gender || 'none')) ? String(v.gender || 'none') : 'none';
+          const isSingleNoun = /^n\./i.test(pos) && (gender === 'm' || gender === 'f') && !/\s/.test(stripLeadingFrenchArticle(rawLemma));
+          const bareLemma = isSingleNoun ? (stripLeadingFrenchArticle(rawLemma) || rawLemma) : rawLemma;
+          const isPhrase = /\s/.test(bareLemma) || /^loc|^expr/i.test(pos);
+          const wid = lessonWordIdFor(lessonNo, bareLemma);
+          const nkey = wordNaturalKey(lessonNo, bareLemma, pos);
+
+          const existingHit = findById.get(wid)
+            || findByNKey.get(nkey)
+            || existingLessonKeys.get(comparisonKey(bareLemma))
+            || existingLessonKeys.get(comparisonKey(rawLemma));
+          if (existingHit) {
+            const hitId = typeof existingHit === 'string' ? existingHit : existingHit.id;
+            collectedIds.push(hitId);
+            continue;
+          }
+
+          let articleMode = 'none';
+          let answerDisplay = String(v.answer_display || v.surface || bareLemma).trim();
+          let articleVariants = [];
+          if (isSingleNoun) {
+            const isPlural = /\.pl\.$/i.test(pos);
+            articleMode = isPlural ? 'les' : (/^(?:le|la|les)\s+/i.test(answerDisplay) && !elidesNoun(bareLemma, false) ? 'def' : 'indef');
+            if (!/^(?:un|une|des|le|la|les|l['’])/i.test(answerDisplay)) {
+              answerDisplay = isPlural ? `les ${bareLemma}` : `${gender === 'f' ? 'une' : 'un'} ${bareLemma}`;
+            }
+            articleVariants = nounAcceptedAnswers({
+              kind: 'word',
+              pos_raw: pos,
+              lemma: bareLemma,
+              gender,
+              article_mode: articleMode,
+              h_aspire: false,
+              h_aspire_state: /^[hH]/.test(bareLemma) ? 'false' : 'not_applicable',
+              answer_display: answerDisplay,
+              accepted: Array.isArray(v.accepted_fr) ? v.accepted_fr : [],
+            });
+            if (elidesNoun(bareLemma, false) && !/^l['’]/i.test(answerDisplay)) {
+              articleVariants = articleVariants.filter((x) => !/^l['’]/i.test(String(x).trim()));
+            }
+          }
+
+          const accepted = [...new Set([
+            answerDisplay,
+            ...(Array.isArray(v.accepted_fr) ? v.accepted_fr : []),
+            ...articleVariants,
+            bareLemma,
+            v.surface,
+          ].map((x) => String(x || '').trim()).filter(Boolean))];
+
+          nextOrder += 1;
+          const hState = /^[hH]/.test(bareLemma) ? 'false' : 'not_applicable';
+          insertWord.run(
+            wid,
+            lessonNo,
+            nextOrder,
+            bareLemma,
+            pos,
+            inferLessonPosLabel(pos, gender),
+            isPhrase ? 'phrase' : 'word',
+            isPhrase ? 'phrase' : 'word',
+            isSingleNoun ? gender : null,
+            isSingleNoun ? 1 : 0,
+            articleMode,
+            answerDisplay,
+            JSON.stringify(accepted),
+            articleVariants.length ? JSON.stringify(articleVariants) : null,
+            String(v.meaning_zh || bareLemma).trim(),
+            hState,
+            String(v.note_zh || '').trim(),
+            isPhrase ? 1 : 0,
+            nkey,
+            ts,
+          );
+          deleteForms.run(wid);
+          insertForm.run(wid, bareLemma, 'lemma');
+          if (v.surface && comparisonKey(v.surface) !== comparisonKey(bareLemma)) {
+            insertForm.run(wid, v.surface, 'surface');
+          }
+          existingLessonKeys.set(comparisonKey(bareLemma), wid);
+          collectedIds.push(wid);
+          addedCount += 1;
+        }
+      });
+
+      if (addedCount > 0 && content) hydrateContentFromDb(content, db);
+      const totalRow = db.prepare(`
+        SELECT COUNT(*) AS n FROM word_senses
+        WHERE lesson_id = ? AND deleted_at IS NULL AND content_origin = 'article_collect'
+      `).get(lessonNo);
+      const refreshed = reEvaluateArticle(article.id);
+      return {
+        added_count: addedCount,
+        total_collected: Number(totalRow?.n || 0),
+        collected_word_ids: collectedIds,
+        target_lesson_no: lessonNo,
+        target_label: targetLabel,
+        article: refreshed,
+      };
+    }
+
+    const subGroup = truncate(article.title, 18);
+    const existsCustom = db.prepare('SELECT word_id FROM drill_custom_words WHERE word_id = ?');
     const stmt = db.prepare(`
       INSERT INTO drill_custom_words (
         word_id, article_id, category, sub_group, lemma, pos_raw, gender,
@@ -805,9 +1176,9 @@ export function createArticleService({ db, content, llm = null, logger = null, r
         note = excluded.note
     `);
 
-    const collectedIds = [];
     for (const v of targets) {
       const wid = customWordIdFor(v.lemma || v.surface);
+      const alreadyExists = Boolean(existsCustom.get(wid));
       const pos = String(v.pos || 'expr.').trim();
       const gender = ['m', 'f', 'none'].includes(String(v.gender || 'none')) ? String(v.gender || 'none') : 'none';
       const isSingleNoun = /^n\./i.test(pos) && (gender === 'm' || gender === 'f') && !/\s/.test(v.lemma || '');
@@ -839,13 +1210,18 @@ export function createArticleService({ db, content, llm = null, logger = null, r
         ts,
       );
       collectedIds.push(wid);
+      if (!alreadyExists) addedCount += 1;
     }
 
     const totalRow = db.prepare('SELECT COUNT(*) AS n FROM drill_custom_words').get();
+    const refreshed = reEvaluateArticle(article.id);
     return {
-      added_count: collectedIds.length,
+      added_count: addedCount,
       total_collected: Number(totalRow?.n || 0),
       collected_word_ids: collectedIds,
+      target_lesson_no: 98,
+      target_label: targetLabel,
+      article: refreshed,
     };
   }
 
@@ -1263,6 +1639,7 @@ export function createArticleService({ db, content, llm = null, logger = null, r
   return {
     listArticles,
     getArticle,
+    reEvaluateArticle,
     ocrImages,
     createArticle,
     updateArticle,

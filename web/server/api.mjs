@@ -1049,6 +1049,13 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
       }));
       return true;
     }
+    const articleReEvalMatch = pathname.match(/^\/api\/articles\/([^/]+)\/re-evaluate$/);
+    if (articleReEvalMatch && method === 'POST') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!articles) throw Object.assign(new Error('articles_unavailable'), { status: 503 });
+      sendJson(res, 200, articles.reEvaluateArticle(decodeURIComponent(articleReEvalMatch[1])));
+      return true;
+    }
     const articleQuizStartMatch = pathname.match(/^\/api\/articles\/([^/]+)\/quiz\/start$/);
     if (articleQuizStartMatch && method === 'POST') {
       if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });

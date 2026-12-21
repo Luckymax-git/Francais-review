@@ -6,10 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createContent, hydrateContentFromDb } from '../server/content.mjs';
 import {
-  openDatabase, initializeContent, initializeXV1, applyCuratedSeed, upsertSupplementaryNouns,
-  upsertLesson97Vocabulary, lockLesson98ForDrill, CLOTHING_DRILL_LESSON, SUPPLEMENTARY_NOUNS_LESSON,
+  openDatabase, initializeContent, initializeXV1, applyCuratedSeed, dedupeMainLessonOverlapsWithL98,
+  upsertSupplementaryNouns, upsertLesson97Vocabulary, lockLesson98ForDrill,
+  CLOTHING_DRILL_LESSON, SUPPLEMENTARY_NOUNS_LESSON,
 } from '../server/db.mjs';
 import { createServices } from '../server/services.mjs';
+import { createConjugationService } from '../server/conjugation.mjs';
 import { createLLM } from '../server/llm.mjs';
 import { resolveWordEligibility } from '../server/eligibility.mjs';
 import { createDrillService, gradeDrillAnswer, gradeDrillChineseAnswer } from '../server/drill.mjs';
@@ -566,6 +568,7 @@ test('主课第 1–11 课全转速背、导入第 10/11 课词库及摸底秒�
     upsertSupplementaryNouns(db, content.supplementaryNounsSeed);
     const curatedSeed = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'curated_seed.json'), 'utf8'));
     applyCuratedSeed(db, curatedSeed);
+    dedupeMainLessonOverlapsWithL98(db);
     upsertLesson97Vocabulary(db, content.lesson97Seed);
     lockLesson98ForDrill(db);
     hydrateContentFromDb(content, db);
@@ -576,6 +579,7 @@ test('主课第 1–11 课全转速背、导入第 10/11 课词库及摸底秒�
     };
     const llm = createLLM({ db, logger, env: { LLM_MOCK: '1' } });
     const services = createServices({ db, content, logger, llm });
+    const conjugation = createConjugationService({ db, content, logger });
     let rngSeed = 42;
     const detRng = () => {
       rngSeed = (rngSeed * 1664525 + 1013904223) >>> 0;
@@ -583,21 +587,54 @@ test('主课第 1–11 课全转速背、导入第 10/11 课词库及摸底秒�
     };
     const drill = createDrillService({ db, content, logger, rng: detRng });
 
-    // 1. 验证第 10 课（41 词）与第 11 课（45 词）完整入库且保持解锁
+    // 1. 验证主课（L8-L11）已移除与第 98 课重复词且保留异义同形词；第 4 课速背排除 couscous
     const catCourse = drill.catalog({ lessonId: 'course' });
     assert.equal(catCourse.lessons.length, 11);
-    const l10Meta = catCourse.lessons.find((l) => l.id === 10);
-    const l11Meta = catCourse.lessons.find((l) => l.id === 11);
-    assert.equal(l10Meta.total, 41);
-    assert.equal(l11Meta.total, 45);
+    const countOf = (id) => catCourse.lessons.find((l) => l.id === id)?.total;
+    assert.equal(countOf(4), 37, '第 4 课速背应排除与第 98 课重复的 couscous');
+    assert.equal(countOf(8), 64);
+    assert.equal(countOf(9), 44);
+    assert.equal(countOf(10), 33);
+    assert.equal(countOf(11), 28);
     assert.equal(catCourse.available_lessons.some((l) => l.id === 98), true);
 
+    const cat7 = drill.catalog({ lessonId: 7 });
+    const cat8 = drill.catalog({ lessonId: 8 });
     const cat10 = drill.catalog({ lessonId: 10 });
     const cat11 = drill.catalog({ lessonId: 11 });
-    assert.equal(cat10.total, 41);
-    assert.equal(cat11.total, 45);
+    assert.ok(cat7.items.some((it) => it.word_id === 'imp-l7-40' && it.answer_display === 'le café'), '异义词 imp-l7-40 café（咖啡馆）应保留');
+    assert.ok(cat8.items.some((it) => it.word_id === 'imp-l8-32' && it.answer_display === 'une entrée'), '异义词 imp-l8-32 entrée（头盘）应保留');
+    assert.equal(cat8.items.some((it) => it.word_id === 'imp-l8-115'), false, '同义重复 imp-l8-115 café 应已移除');
+    assert.equal(cat10.items.some((it) => it.word_id === 'imp-l10-4'), false, '同义重复 imp-l10-4 rayures 应已移除');
+    assert.equal(cat11.items.some((it) => it.word_id === 'imp-l11-2'), false, '同义重复 imp-l11-2 étage 应已移除');
+    assert.equal(cat10.total, 33);
+    assert.equal(cat11.total, 28);
     assert.ok(cat10.categories.some((c) => c.name === '名词'));
     assert.ok(cat10.categories.some((c) => c.name === '动词'));
+
+    // 1b. 验证第 10、11 课 12 个动词全部加入动词变位且 6 人称完整可用
+    const l10Verbs = conjugation.listVerbs({ status: 'all', q: '第10课' });
+    const l11Verbs = conjugation.listVerbs({ status: 'all', q: '第11课' });
+    const l10Lemmas = l10Verbs.map((v) => v.lemma).sort();
+    assert.deepEqual(
+      l10Lemmas,
+      ['attendre', 'envoyer', 'filmer', 'inviter', 'laisser', 'marcher', 'oser', 'plaire', 'remercier', 'rougir', 'sourire'],
+    );
+    assert.deepEqual(l11Verbs.map((v) => v.lemma), ['rire']);
+    for (const v of [...l10Verbs, ...l11Verbs]) {
+      assert.equal(v.complete, true, `${v.lemma} 变位应 6 人称完整`);
+    }
+    const vSess = conjugation.createSession({ verb_ids: ['imp-v-10-33', 'imp-v-10-34', 'imp-v-11-38'], mode: 'sequential' });
+    assert.equal(vSess.question_count, 18);
+    assert.equal(vSess.first_question.lemma, 'oser');
+    assert.equal(vSess.first_question.subject, 'j’');
+    assert.equal(conjugation.answerSession(vSess.session_id, { question_id: vSess.first_question.question_id, answer: 'ose' }).correct, true);
+
+    // 验证幂等软删：模拟旧库中残留的重复词条，运行 dedupeMainLessonOverlapsWithL98 后应自动清理
+    const restored = db.prepare(`INSERT OR IGNORE INTO word_senses (id, lesson_id, lemma, kind, sense_zh, answer_display, accepted_json, grammar_tags, content_origin) VALUES ('imp-l8-115', 8, 'café', 'word', '咖啡', 'le café', '["le café"]', '[]', 'admin_import')`).run();
+    assert.equal(restored.changes, 1);
+    assert.equal(dedupeMainLessonOverlapsWithL98(db).removed, 1);
+    assert.equal(dedupeMainLessonOverlapsWithL98(db).removed, 0);
 
     // 2. 验证第 1 课与第 10/11 课两阶段速背完整通关及特殊判分规则（pair_form / l'anglais / une école）
     const sess10 = drill.startSession({
@@ -666,8 +703,8 @@ test('主课第 1–11 课全转速背、导入第 10/11 课词库及摸底秒�
 
     // 4. 验证第 10/11 课保留在摸底列表，且摸底秒答（outcome=fast）自动同步标记为速背已过关
     const boot = services.bootstrap();
-    assert.ok(boot.triage_lessons.some((l) => l.id === 10 && l.unlearned === 41));
-    assert.ok(boot.triage_lessons.some((l) => l.id === 11 && l.unlearned === 45));
+    assert.ok(boot.triage_lessons.some((l) => l.id === 10 && l.unlearned === 33));
+    assert.ok(boot.triage_lessons.some((l) => l.id === 11 && l.unlearned === 28));
     const triageStart = services.startWords({
       requestId: 'req-t1',
       mode: 'triage',

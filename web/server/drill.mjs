@@ -490,6 +490,8 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
     }
   }
 
+const MAIN_DRILL_L98_EXCLUDED_IDS = new Set(['w4-26']);
+
   function loadMainLessonItems(lessonId = null) {
     try {
       const rows = lessonId === null
@@ -504,7 +506,9 @@ export function createDrillService({ db, content, logger = null, rng = Math.rand
           ORDER BY COALESCE(in_lesson_order, 999999) ASC, rowid ASC
         `).all(lessonId);
 
-      return rows.map((row, idx) => {
+      return rows
+        .filter((row) => !MAIN_DRILL_L98_EXCLUDED_IDS.has(row.id))
+        .map((row, idx) => {
         const lid = Number(row.lesson_id);
         const posRaw = String(row.pos_raw || '').trim();
         const articleMode = String(row.article_mode || 'none').trim();

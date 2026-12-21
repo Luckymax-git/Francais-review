@@ -6,8 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  openDatabase, initializeContent, upsertSupplementaryNouns,
-  upsertLesson97Vocabulary, lockLesson98ForDrill, exportAll, importAll,
+  openDatabase, initializeContent, applyCuratedSeed, dedupeMainLessonOverlapsWithL98,
+  upsertSupplementaryNouns, upsertLesson97Vocabulary, lockLesson98ForDrill, exportAll, importAll,
 } from '../server/db.mjs';
 import { createContent, hydrateContentFromDb } from '../server/content.mjs';
 import { createLLM } from '../server/llm.mjs';
@@ -247,31 +247,82 @@ test('三关闯关状态机：生词全拼+回队、原句挖空、重点生句�
     assert.equal(afterDetail.stage_status.stage3_cleared, true);
     assert.equal(afterDetail.quiz_runs.length, 3);
 
-    // ---------------- 一键收录到第 98 课速背词库（幂等 + 基线隔离） ----------------
-    assert.equal(drill.catalog({ lessonId: 98 }).total, 426, '收录前第 98 课应严格保持 426 词');
-    const col1 = articles.collectVocabToDrill('seed-lesson-11', { vocabIds: ['av_1', 'av_14'] });
+    // ---------------- 一键收录至对应课次（第 11 课）+ 自由文章回落第 98 课 + 超纲重评 ----------------
+    assert.equal(drill.catalog({ lessonId: 98 }).total, 426, '收录主课文章生词不得写入第 98 课');
+    // 在 base db 中第 11 课无初始扩展词，收录 av_16(peindre) 与 av_17(doué) 应直接进入第 11 课 word_senses
+    const col1 = articles.collectVocabToDrill('seed-lesson-11', { vocabIds: ['av_16', 'av_17'] });
+    assert.equal(col1.target_lesson_no, 11);
     assert.equal(col1.added_count, 2);
-    const col2 = articles.collectVocabToDrill('seed-lesson-11', { vocabIds: ['av_1', 'av_14'] });
-    assert.equal(col2.total_collected, 2, '重复点击收录必须幂等去重');
+    const col2 = articles.collectVocabToDrill('seed-lesson-11', { vocabIds: ['av_16', 'av_17'] });
+    assert.equal(col2.added_count, 0, '重复点击收录必须幂等去重');
+    assert.equal(col2.total_collected, 2);
 
-    const catAfter = drill.catalog({ lessonId: 98 });
-    assert.equal(catAfter.total, 428);
-    const customCat = catAfter.categories.find((c) => c.name === '课文生词');
-    assert.equal(customCat?.total, 2);
+    assert.equal(drill.catalog({ lessonId: 98 }).total, 426, '第 98 课应严格保持 426 词');
+    const l11Rows = db.prepare(`SELECT lemma, content_origin FROM word_senses WHERE lesson_id = 11 AND deleted_at IS NULL`).all();
+    assert.equal(l11Rows.length, 2);
+    assert.ok(l11Rows.some((r) => r.lemma === 'peindre' && r.content_origin === 'article_collect'));
+    assert.ok(l11Rows.some((r) => r.lemma === 'doué' && r.content_origin === 'article_collect'));
 
-    // 验证 exportAll / importAll 完整保留文章分析、闯关记录与自定义第 98 课生词
+    const reChecked = articles.getArticle('seed-lesson-11');
+    const peindreItem = reChecked.analysis.vocab_list.find((v) => v.id === 'av_16');
+    const doueItem = reChecked.analysis.vocab_list.find((v) => v.id === 'av_17');
+    assert.equal(peindreItem?.collected, true);
+    assert.equal(peindreItem?.is_unknown, false, '收录进第 11 课后应立即不再标为超纲');
+    assert.equal(doueItem?.collected, true);
+    assert.equal(doueItem?.is_unknown, false);
+
+    // 自由文章（lesson_no = null）生词回落第 98 课 drill_custom_words
+    const freeArt = await articles.createArticle({
+      lessonNo: null,
+      title: '自由测试短文',
+      rawText: 'Elle dessine un paysage extraordinaire.',
+    });
+    const colFree = articles.collectVocabToDrill(freeArt.id, { vocabIds: freeArt.analysis.vocab_list.map((v) => v.id) });
+    assert.equal(colFree.target_lesson_no, 98);
+    assert.ok(drill.catalog({ lessonId: 98 }).total >= 427);
+
+    // 验证 exportAll / importAll 完整保留文章分析、闯关记录、主课收录生词与自由文章自定义词
     const dumped = exportAll(db);
-    assert.equal(dumped.tables.article_analyses.length, 1);
+    assert.equal(dumped.tables.article_analyses.length, 2);
     assert.equal(dumped.tables.article_quiz_runs.length, 3);
-    assert.equal(dumped.tables.drill_custom_words.length, 2);
+    assert.ok(dumped.tables.drill_custom_words.length >= 1);
 
     const tmpDb2 = openDatabase(':memory:');
     initializeContent(tmpDb2, articles ? createContent(DATA_DIR) : null);
     importAll(tmpDb2, dumped);
-    assert.equal(tmpDb2.prepare('SELECT COUNT(*) AS n FROM article_analyses').get().n, 1);
+    assert.equal(tmpDb2.prepare('SELECT COUNT(*) AS n FROM article_analyses').get().n, 2);
     assert.equal(tmpDb2.prepare('SELECT COUNT(*) AS n FROM article_quiz_runs').get().n, 3);
-    assert.equal(tmpDb2.prepare('SELECT COUNT(*) AS n FROM drill_custom_words').get().n, 2);
+    assert.ok(tmpDb2.prepare('SELECT COUNT(*) AS n FROM drill_custom_words').get().n >= 1);
+    assert.equal(tmpDb2.prepare('SELECT COUNT(*) AS n FROM word_senses WHERE lesson_id = 11 AND deleted_at IS NULL').get().n, 2);
     tmpDb2.close();
+  });
+});
+
+test('导入完整扩展词库后重新评估第 11 课超纲词并入库第 11 课速背', async () => {
+  await withTempEnv({ llmMock: '1' }, async ({ db, content, articles, drill }) => {
+    const curatedSeed = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'curated_seed.json'), 'utf8'));
+    applyCuratedSeed(db, curatedSeed);
+    dedupeMainLessonOverlapsWithL98(db);
+    hydrateContentFromDb(content, db);
+
+    const beforeEval = articles.reEvaluateArticle('seed-lesson-11');
+    assert.equal(beforeEval.unknown_before, 31);
+    assert.equal(beforeEval.unknown_after, 8, '覆盖 L1-L11 + L98 后，第 11 课精读仅剩 8 个真实超纲词');
+    const byId = new Map(beforeEval.analysis.vocab_list.map((v) => [v.id, v]));
+    assert.equal(byId.get('av_2')?.is_unknown, false, 'bienvenue 已在第 11 课，不应再标超纲');
+    assert.equal(byId.get('av_14')?.is_unknown, false, 'atelier 已在第 11 课，不应再标超纲');
+    assert.equal(byId.get('av_28')?.is_unknown, false, 'placard 已在第 98 课，不应再标超纲');
+    assert.equal(byId.get('av_16')?.is_unknown, true, 'peindre 确实超纲');
+    assert.equal(byId.get('av_17')?.is_unknown, true, 'doué 确实超纲');
+
+    const beforeL11Total = drill.catalog({ lessonId: 11 }).total;
+    assert.equal(beforeL11Total, 28);
+    const collected = articles.collectVocabToDrill('seed-lesson-11');
+    assert.equal(collected.target_lesson_no, 11);
+    assert.equal(collected.added_count, 8);
+    assert.equal(drill.catalog({ lessonId: 11 }).total, 36);
+    assert.equal(drill.catalog({ lessonId: 98 }).total, 426);
+    assert.equal(collected.article.unknown_vocab_count, 0, '全部超纲词收录入第 11 课后，超纲数为 0');
   });
 });
 

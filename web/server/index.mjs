@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createContent, hydrateContentFromDb } from './content.mjs';
-import { openDatabase, initializeContent, upsertSupplementaryNouns, upsertLesson97Vocabulary, lockLesson98ForDrill, applyCuratedSeed, initializeXV1, ensureWordOrder, repairStageZero, recomputeUserProgress, getSettings } from './db.mjs';
+import { openDatabase, initializeContent, upsertSupplementaryNouns, upsertLesson97Vocabulary, lockLesson98ForDrill, applyCuratedSeed, dedupeMainLessonOverlapsWithL98, initializeXV1, ensureWordOrder, repairStageZero, recomputeUserProgress, getSettings } from './db.mjs';
 import { createLogger } from './logger.mjs';
 import { createLLM } from './llm.mjs';
 import { createServices } from './services.mjs';
@@ -54,6 +54,7 @@ if (process.env.APP_DISABLE_CURATED_SEED !== '1' && fs.existsSync(curatedSeedPat
   try {
     const curatedSeed = JSON.parse(fs.readFileSync(curatedSeedPath, 'utf8'));
     applyCuratedSeed(db, curatedSeed);
+    dedupeMainLessonOverlapsWithL98(db);
   } catch { /* ignore invalid optional curated_seed */ }
 }
 upsertLesson97Vocabulary(db, content.lesson97Seed);
