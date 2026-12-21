@@ -47,6 +47,7 @@ if (!runtime.ok) {
 const content = createContent(config.dataDir);
 const db = openDatabase(config.dbPath);
 const contentInit = initializeContent(db, content);
+const initResult = initializeXV1(db, content);
 upsertSupplementaryNouns(db, content.supplementaryNounsSeed);
 const curatedSeedPath = path.join(config.dataDir, 'curated_seed.json');
 if (process.env.APP_DISABLE_CURATED_SEED !== '1' && fs.existsSync(curatedSeedPath)) {
@@ -59,7 +60,6 @@ upsertLesson97Vocabulary(db, content.lesson97Seed);
 lockLesson98ForDrill(db);
 ensureWordOrder(db);
 hydrateContentFromDb(content, db);
-const initResult = initializeXV1(db, content);
 const repairedStage = repairStageZero(db);
 const progressSnapshot = recomputeUserProgress(db, {
   date: new Intl.DateTimeFormat('en-CA', {

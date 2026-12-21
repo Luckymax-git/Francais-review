@@ -1,5 +1,5 @@
 /** 单词卡栏目：新词呈现、L1/L2/L3 题型、判分反馈、SRS 信息。 */
-import { post } from '../api.js';
+import { get, post } from '../api.js';
 import {
   el, icon, pageHead, emptyState, errorBox, toast, setBusy, stageLabel,
   questionTypeLabel, layerBadge, pct, skeletonPage,
@@ -117,6 +117,23 @@ export class WordsView {
       await this.fetchNext();
     } else {
       this.renderDashboard();
+      this.refreshCourseDrill();
+    }
+  }
+
+  async refreshCourseDrill() {
+    if (this.cache.courseDrillLoading) return;
+    this.cache.courseDrillLoading = true;
+    try {
+      const { data } = await get('/api/drill/catalog?lesson_id=course');
+      this.cache.courseDrill = data;
+      if (this.container?.isConnected && !this.cache.sessionId && !this.cache.question) {
+        this.renderDashboard();
+      }
+    } catch {
+      /* ignore background refresh failure */
+    } finally {
+      this.cache.courseDrillLoading = false;
     }
   }
 
@@ -150,7 +167,10 @@ export class WordsView {
       due: totals.due,
       new_available: totals.new_available,
     };
-    const l98 = bootstrap.l98_summary || null;
+    const courseDrill = this.cache.courseDrill || null;
+    if (!courseDrill && !this.cache.courseDrillLoading) {
+      this.refreshCourseDrill();
+    }
     const triageLessons = bootstrap.triage_lessons || [];
     const daily = bootstrap.daily;
     const progress = bootstrap.progress || {};
@@ -160,130 +180,162 @@ export class WordsView {
     const goal = Number(progress.daily_new_goal || daily.new_goal || daily.new_limit) || 10;
     const todayNew = Number(progress.new_words_today ?? daily.new_used) || 0;
     const totalLearned = Number(courseTotals.introduced) || 0;
-    const mastered = Number(courseTotals.mastered) || 0;
-    const goalMet = todayNew >= goal;
     const allLocked = Boolean(bootstrap.all_lessons_locked);
-    const newAvailable = Number(courseTotals.new_available) || 0;
-    const dueCount = Number(courseTotals.due) || 0;
-    const newStartable = !allLocked && newAvailable > 0;
-    const reviewStartable = !allLocked && dueCount > 0;
-    const startable = !allLocked && (newStartable || reviewStartable);
-    const discoverOn = bootstrap.settings?.discover_first_encounter !== false;
+
+    const lockedLessons = bootstrap.learning_locked_lessons || [];
+    const rawMainLessons = [
+      ...newLessons.map((l) => ({ ...l, locked: false, reason: '' })),
+      ...lockedLessons
+        .filter((l) => Number(l.id) < 90)
+        .map((l) => ({ ...l, locked: true, progress: l.progress ?? 0, introduced: l.introduced ?? 0, word_count: l.word_count ?? 0 })),
+    ].sort((a, b) => Number(a.id) - Number(b.id));
+
+    const drillByLessonId = new Map((courseDrill?.lessons || []).map((l) => [Number(l.id), l]));
+    const mainLessonRows = (courseDrill?.lessons?.length
+      ? courseDrill.lessons
+      : rawMainLessons.map((l) => ({
+        id: Number(l.id),
+        title: l.title || `第 ${l.id} 课`,
+        theme: l.theme || '',
+        total: Number(l.word_count) || 0,
+        cleared_total: 0,
+        uncleared_total: Number(l.word_count) || 0,
+      }))
+    ).map((dl) => {
+      const bMeta = rawMainLessons.find((r) => Number(r.id) === Number(dl.id)) || {};
+      const cleared = Number(dl.cleared_total) || 0;
+      const total = Number(dl.total) || Number(bMeta.word_count) || 0;
+      const uncleared = Math.max(0, total - cleared);
+      const pctVal = total > 0 ? Math.min(100, Math.round((cleared / total) * 100)) : 0;
+      return {
+        id: Number(dl.id),
+        title: dl.title || bMeta.title || `第 ${dl.id} 课`,
+        theme: dl.theme || bMeta.theme || '',
+        total,
+        cleared,
+        uncleared,
+        pctVal,
+        locked: Boolean(bMeta.locked),
+      };
+    });
+
+    const courseDrillTotal = courseDrill
+      ? Number(courseDrill.total) || 0
+      : mainLessonRows.reduce((acc, r) => acc + r.total, 0);
+    const courseDrillCleared = courseDrill
+      ? Number(courseDrill.cleared_total) || 0
+      : mainLessonRows.reduce((acc, r) => acc + r.cleared, 0);
+    const courseDrillPct = courseDrillTotal > 0 ? Math.min(100, Math.round((courseDrillCleared / courseDrillTotal) * 100)) : 0;
+
+    const l98Summary = courseDrill?.l98_summary || { total: 426, cleared_total: 0, category_count: 31 };
+    const l98Total = Number(l98Summary.total) || 426;
+    const l98Cleared = Number(l98Summary.cleared_total) || 0;
+    const l98Cats = Number(l98Summary.category_count) || 31;
+
+    const openDrillLesson = (lessonId, { autoStart = false, count = null, onlyUncleared = true } = {}) => {
+      this.ctx.cache.pendingDrill = {
+        lessonId: Number(lessonId) || 98,
+        autoStart: Boolean(autoStart),
+        count: count ? Number(count) : undefined,
+        onlyUncleared: Boolean(onlyUncleared),
+      };
+      this.ctx.cache.activities = { ...(this.ctx.cache.activities || {}), activeId: 'drill' };
+      this.ctx.navigate('activities');
+    };
+
+    if (!mainLessonRows.some((r) => r.id === Number(this.cache.drillLessonId))) {
+      const firstUncleared = mainLessonRows.find((r) => r.uncleared > 0) || mainLessonRows[mainLessonRows.length - 1] || mainLessonRows[0];
+      this.cache.drillLessonId = firstUncleared ? firstUncleared.id : 1;
+    }
+    if (!this.cache.drillCount) this.cache.drillCount = 12;
+    if (this.cache.drillOnlyUncleared === undefined) this.cache.drillOnlyUncleared = true;
+
+    const selectedMain = mainLessonRows.find((r) => r.id === Number(this.cache.drillLessonId)) || mainLessonRows[0] || {
+      id: 1, title: '第 1 课', theme: '', total: 0, cleared: 0, uncleared: 0, pctVal: 0,
+    };
 
     const stats = el('div', { class: 'stat-grid' },
+      el('div', { class: 'stat ok' },
+        el('div', { class: 'stat-value mono' }, `${courseDrillCleared}/${courseDrillTotal}`),
+        el('div', { class: 'stat-label' }, '主课速背通关'),
+      ),
       el('div', { class: 'stat accent' },
-        el('div', { class: 'stat-value mono' }, `${todayNew}/${goal}`),
-        el('div', { class: 'stat-label' }, '今日新词'),
+        el('div', { class: 'stat-value mono' }, `${mainLessonRows.length} 课`),
+        el('div', { class: 'stat-label' }, '主课程全转速背'),
       ),
       el('div', { class: 'stat gold' },
         el('div', { class: 'stat-value mono' }, totalLearned),
-        el('div', { class: 'stat-label' }, '主课已学'),
-      ),
-      el('div', { class: 'stat ok' },
-        el('div', { class: 'stat-value mono' }, mastered),
-        el('div', { class: 'stat-label' }, '主课掌握'),
+        el('div', { class: 'stat-label' }, '摸底已评估'),
       ),
       el('div', { class: 'stat' },
-        el('div', { class: 'stat-value mono' }, dueCount),
-        el('div', { class: 'stat-label' }, '主课到期'),
+        el('div', { class: 'stat-value mono' }, `${l98Cleared}/${l98Total}`),
+        el('div', { class: 'stat-label' }, '98 课专项速背'),
       ),
     );
 
-    const lockedLessons = bootstrap.learning_locked_lessons || [];
-    const allTableLessons = [
-      ...newLessons.map((l) => ({ ...l, locked: false, reason: '' })),
-      ...lockedLessons.map((l) => ({ ...l, locked: true, progress: l.progress ?? 0, introduced: l.introduced ?? 0, word_count: l.word_count ?? 0 })),
-    ];
-
-    const lessonCard = allTableLessons.length ? el('section', { class: 'card fluide-table-card', 'aria-label': '课程总览' },
-      el('div', { class: 'fluide-table-head' },
-        el('div', {},
-          el('div', { class: 'eyebrow', style: 'margin-bottom:2px' }, '主课程与专项课次'),
-          el('h2', { class: 'section-title', style: 'margin:0' }, '课程学习进度'),
-        ),
-        el('span', { class: 'badge mono' }, `主课已学 ${totalLearned} · 掌握 ${mastered}`),
-      ),
-      el('div', { class: 'table-wrap' },
-        el('table', { class: 'fluide-table' },
-          el('thead', {}, el('tr', {},
-            el('th', {}, '课程名称'),
-            el('th', {}, '进度条'),
-            el('th', {}, '已学'),
-            el('th', {}, '状态'),
-          )),
-          el('tbody', {},
-            ...allTableLessons.map((lesson) => el('tr', {},
-              el('td', {},
-                el('strong', { style: 'font-family:var(--fr)' }, lesson.title || `第 ${lesson.id} 课`),
-                lesson.theme ? el('span', { class: 'muted tiny', style: 'margin-left:8px' }, lesson.theme) : null,
-              ),
-              el('td', {},
-                el('div', { class: 'fluide-progress-cell' },
-                  el('div', { class: 'progress-track' }, el('div', { class: 'progress-fill', style: `width:${lesson.progress || 0}%` })),
-                  el('span', { class: 'tiny mono muted' }, `${lesson.progress || 0}%`),
-                ),
-              ),
-              el('td', { class: 'mono tiny' }, lesson.word_count ? `${lesson.introduced || 0}/${lesson.word_count}` : '—'),
-              el('td', {},
-                lesson.locked
-                  ? el('span', { class: 'badge badge-partial', title: lesson.reason || '已锁定' }, '已上锁 · 速背库')
-                  : el('span', { class: 'badge badge-ok' }, '开放中'),
-              ),
-            )),
-          ),
-        ),
-      ),
-    ) : el('div', { class: 'card card-tight' },
-      el('p', { class: 'muted' }, '当前开放主课程的新词已学完。'),
-    );
-
-    const modeButton = (mode, label, enabled) => el('button', {
-      class: `btn ${mode === 'mixed' ? 'btn-primary' : 'btn-sm'}`,
-      type: 'button',
-      disabled: !enabled,
-      onclick: () => this.startSession(mode, { scope: 'course', discover: discoverOn }),
-    }, label);
-    // 词数成为会话参数：三种模式共用，默认取设置里的 session_limit（默认词数）。
-    const wordsInput = el('input', {
-      type: 'number', id: 'words-count',
-      min: '5', max: '100', step: '1',
-      value: Number(bootstrap.settings?.session_limit) || 20,
-      'aria-label': '本次学习的词数',
-    });
-
-    const courseHeroCard = el('section', { class: 'card deck-card is-sage', 'aria-label': '主课程学习区' },
+    const courseHeroCard = el('section', { class: 'card deck-card is-sage', 'aria-label': '主课程词汇速背' },
       el('div', {},
         el('div', { class: 'row-between', style: 'gap:8px;align-items:flex-start' },
           el('div', {},
-            el('div', { class: 'eyebrow' }, '主课程学习区 · L1–L9'),
-            el('h2', { class: 'section-title' }, allLocked ? '当前没有可学习的课' : (startable ? (goalMet ? '今日主课目标已完成' : '开始主课程学习') : '主课暂时没有新题')),
+            el('div', { class: 'eyebrow' }, `主课程词汇速背 · 第 1–${mainLessonRows.length ? mainLessonRows[mainLessonRows.length - 1].id : 11} 课`),
+            el('h2', { class: 'section-title' }, `${selectedMain.title} · ${selectedMain.cleared}/${selectedMain.total} 词`),
           ),
-          el('span', { class: `badge ${dueCount > 0 ? 'badge-ok' : ''}` }, dueCount > 0 ? `到期 ${dueCount}` : '无积压'),
+          el('span', { class: `badge ${selectedMain.uncleared === 0 && selectedMain.total > 0 ? 'badge-ok' : 'badge-l1'}` },
+            selectedMain.uncleared > 0 ? `待背 ${selectedMain.uncleared}` : '本课已清零 ✓'),
         ),
         el('p', { class: 'muted tiny', style: 'margin-top:4px' },
-          goalMet ? '已达成今日新词目标，仍可按需加练或巩固复习。' : `今日新词还差 ${Math.max(0, goal - todayNew)} 词达标 · 待学 ${newAvailable} 词`),
-        el('div', { class: 'progress-track', style: 'margin-top:12px' },
-          el('div', { class: 'progress-fill drill-fill-ok', style: `width:${Math.min(100, Math.round((todayNew / Math.max(1, goal)) * 100))}%` }),
+          selectedMain.theme ? `${selectedMain.theme} · 两阶段听写速通（原记忆曲线已停用，保留摸底）。` : '两阶段中法听写速通（原记忆曲线已停用，保留摸底）。'),
+        el('div', { class: 'progress-track', style: 'margin-top:10px' },
+          el('div', { class: 'progress-fill drill-fill-ok', style: `width:${selectedMain.pctVal}%` }),
+        ),
+        el('div', { class: 'pill-strip', role: 'group', 'aria-label': '选择速背主课', style: 'margin-top:10px' },
+          ...mainLessonRows.map((row) => el('button', {
+            type: 'button',
+            class: `pill-btn ${row.id === selectedMain.id ? 'active' : ''}`,
+            onclick: () => { this.cache.drillLessonId = row.id; this.renderDashboard(); },
+          }, row.uncleared > 0 ? `L${row.id} · 剩 ${row.uncleared}` : `L${row.id} ✓`)),
+        ),
+        el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px' },
+          el('div', { class: 'segmented-tabs', role: 'group', 'aria-label': '每组词数' },
+            ...[10, 12, 15].map((n) => el('button', {
+              type: 'button',
+              class: `segmented-tab ${Number(this.cache.drillCount) === n ? 'active' : ''}`,
+              onclick: () => { this.cache.drillCount = n; this.renderDashboard(); },
+            }, `${n} 词`)),
+          ),
+          el('button', {
+            type: 'button',
+            class: `pill-btn ${this.cache.drillOnlyUncleared ? 'active' : ''}`,
+            'aria-pressed': String(Boolean(this.cache.drillOnlyUncleared)),
+            onclick: () => { this.cache.drillOnlyUncleared = !this.cache.drillOnlyUncleared; this.renderDashboard(); },
+          }, this.cache.drillOnlyUncleared ? '只背未过关 ✓' : '整课抽取'),
         ),
       ),
-      el('div', { class: 'stack', style: 'gap:10px;margin-top:8px' },
-        el('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px;align-items:center' },
-          modeButton('mixed', '混合练习', startable),
-          modeButton('new', `学新词 (${newAvailable})`, newStartable),
-          modeButton('review', `复习 (${dueCount})`, reviewStartable),
-        ),
-        el('div', { class: 'row-between', style: 'gap:8px;align-items:center' },
-          el('label', { class: 'words-inline-count', for: 'words-count' }, '单次词数', wordsInput),
-          !startable ? el('span', { class: 'tiny muted' }, allLocked ? '所有主课暂停，可前往「活动」' : '暂无新题或到期词') : null,
-        ),
+      el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:10px' },
+        el('button', {
+          class: 'btn btn-primary btn-sm',
+          style: 'flex:1;min-width:150px',
+          type: 'button',
+          disabled: selectedMain.total === 0,
+          onclick: () => openDrillLesson(selectedMain.id, {
+            autoStart: true,
+            count: this.cache.drillCount,
+            onlyUncleared: this.cache.drillOnlyUncleared,
+          }),
+        }, el('span', { html: icon('play', 15), 'aria-hidden': 'true' }), `开始第 ${selectedMain.id} 课速背 (${this.cache.drillCount} 词)`),
+        el('button', {
+          class: 'btn btn-quiet btn-sm',
+          type: 'button',
+          onclick: () => openDrillLesson(selectedMain.id, { autoStart: false }),
+        }, '查看词表 →'),
       ),
     );
 
-    // 线下已学 · 课后摸底速通（独立子卡片，跳过 present 展示直接盲测分级）
+    // 线下已学 · 课后摸底速通（保留摸底测试，秒答词同步记入速背已过关）
     let triageCard = null;
     if (!allLocked && triageLessons.length > 0) {
       if (!triageLessons.some((l) => l.id === this.cache.triageLessonId)) {
-        this.cache.triageLessonId = triageLessons[0].id;
+        this.cache.triageLessonId = triageLessons[triageLessons.length - 1].id;
       }
       const selectedTriageLesson = triageLessons.find((l) => l.id === this.cache.triageLessonId) || triageLessons[0];
       const countChoices = [
@@ -299,12 +351,12 @@ export class WordsView {
       triageCard = el('div', { class: 'card deck-card triage-box' },
         el('div', {},
           el('div', { class: 'row-between', style: 'gap:8px' },
-            el('div', { class: 'eyebrow' }, '线下同步快车道'),
+            el('div', { class: 'eyebrow' }, '线下同步 · 保留摸底测试'),
             el('span', { class: 'badge badge-l1' }, `第 ${selectedTriageLesson.id} 课`),
           ),
           el('h3', { class: 'deck-card-title', style: 'margin-top:2px' }, '课后摸底速通'),
           el('p', { class: 'muted tiny', style: 'margin-top:4px;line-height:1.55' },
-            '跳过展示卡直接盲测分级：秒答词跳级至 Stage 1 错峰复习，盲区当场精学。'),
+            '跳过展示卡直接盲测分级：秒答熟悉词同步标记为速背已过关，盲区词留待速背专攻。'),
           el('div', { class: 'pill-strip', role: 'group', 'aria-label': '选择摸底课次', style: 'margin-top:10px' },
             ...triageLessons.map((lesson) => el('button', {
               type: 'button',
@@ -334,19 +386,14 @@ export class WordsView {
       );
     }
 
-    // 第 97 课衣物颜色与第 98 课生活补充名词已统一移入「活动 → 词汇速背」（不与常规课程混背）。
-    const openDrillActivity = () => {
-      this.ctx.cache.activities = { ...(this.ctx.cache.activities || {}), activeId: 'drill' };
-      this.ctx.navigate('activities');
-    };
     const l98Card = el('section', { class: 'card deck-card l98-box', 'aria-label': '词汇速背入口' },
       el('div', {},
         el('div', { class: 'row-between', style: 'gap:8px' },
           el('div', { class: 'eyebrow' }, '专项速背 · 第 98 课'),
-          el('span', { class: 'badge badge-l2' }, '31 个小分类'),
+          el('span', { class: 'badge badge-l2' }, `${l98Cats} 个小分类`),
         ),
         el('h3', { class: 'deck-card-title', style: 'margin-top:2px' },
-          '第 98 课分类速背（426 词）'),
+          `第 98 课分类速背（${l98Total} 词 · 已过关 ${l98Cleared}）`),
         el('p', { class: 'muted tiny', style: 'margin-top:4px;line-height:1.55' },
           '含住所家具方位介词、衣物颜色及生活补充名词，采用无记忆曲线两阶段中法听写速通模式（法译中支持全拼免切输入法）。'),
       ),
@@ -354,94 +401,80 @@ export class WordsView {
         el('button', {
           class: 'btn btn-primary btn-sm btn-block',
           type: 'button',
-          onclick: openDrillActivity,
-        }, '前往「活动 · 词汇速背」 →'),
+          onclick: () => openDrillLesson(98, { autoStart: false }),
+        }, '前往「第 98 课分类速背」 →'),
       ),
     );
 
-    const sprintInfo = bootstrap.sprint || { done_today: 0, goal: Number(bootstrap.settings?.daily_sprint_goal) || 4, active: null };
-    const verbDue = Number(bootstrap.verb_srs?.due_count) || 0;
-    const sprintGoal = Math.max(1, Number(sprintInfo.goal) || 4);
-    const sprintDone = Math.max(0, Number(sprintInfo.done_today) || 0);
-    const energySegs = Array.from({ length: Math.min(20, sprintGoal) }, (_, idx) => (
-      el('span', { class: `sprint-energy-seg${idx < sprintDone ? ' filled' : ''}` })
-    ));
-    const launchSprint = (preset) => {
-      this.ctx.cache.pendingSprintStart = {
-        preset,
-        silent: Boolean(this.cache.sprintSilent),
-        reviewOnly: Boolean(this.cache.sprintReviewOnly),
-        scope: 'course',
-      };
-      this.ctx.navigate('sprint');
-    };
-    const sprintHero = !allLocked ? el('div', { class: 'card deck-card sprint-hero' },
-      el('div', {},
-        el('div', { class: 'row-between', style: 'gap:8px;align-items:flex-start' },
-          el('div', {},
-            el('div', { class: 'eyebrow' }, '碎片微冲刺 · 2–10 分钟'),
-            el('h2', { class: 'section-title' },
-              sprintInfo.active
-                ? `进行中：${sprintInfo.active.completed_count}/${sprintInfo.active.total_count} 题`
-                : '随时随地练一局'),
+    const lessonCard = mainLessonRows.length ? el('section', { class: 'card fluide-table-card', 'aria-label': '课程总览' },
+      el('div', { class: 'fluide-table-head' },
+        el('div', {},
+          el('div', { class: 'eyebrow', style: 'margin-bottom:2px' }, '主课程速背总览 · 第 1–11 课'),
+          el('h2', { class: 'section-title', style: 'margin:0' }, '各课速背进度与入口'),
+        ),
+        el('span', { class: 'badge mono' }, `主课速背过关 ${courseDrillCleared}/${courseDrillTotal} (${courseDrillPct}%)`),
+      ),
+      el('div', { class: 'table-wrap' },
+        el('table', { class: 'fluide-table' },
+          el('thead', {}, el('tr', {},
+            el('th', {}, '课程名称'),
+            el('th', {}, '速背进度'),
+            el('th', {}, '已过关'),
+            el('th', {}, '操作'),
+          )),
+          el('tbody', {},
+            ...mainLessonRows.map((lesson) => el('tr', {},
+              el('td', {},
+                el('strong', { style: 'font-family:var(--fr)' }, lesson.title),
+                lesson.theme ? el('span', { class: 'muted tiny', style: 'margin-left:8px' }, lesson.theme) : null,
+              ),
+              el('td', {},
+                el('div', { class: 'fluide-progress-cell' },
+                  el('div', { class: 'progress-track' }, el('div', { class: 'progress-fill drill-fill-ok', style: `width:${lesson.pctVal}%` })),
+                  el('span', { class: 'tiny mono muted' }, `${lesson.pctVal}%`),
+                ),
+              ),
+              el('td', { class: 'mono tiny' }, lesson.total ? `${lesson.cleared}/${lesson.total}` : '—'),
+              el('td', {},
+                el('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap;align-items:center' },
+                  lesson.cleared >= lesson.total && lesson.total > 0
+                    ? el('span', { class: 'badge badge-ok' }, '已清零 ✓')
+                    : el('span', { class: 'badge' }, '速背中'),
+                  el('button', {
+                    type: 'button',
+                    class: 'btn btn-quiet btn-sm',
+                    onclick: () => openDrillLesson(lesson.id, { autoStart: false }),
+                  }, '速背 →'),
+                ),
+              ),
+            )),
           ),
-          el('span', { class: 'badge mono' }, `能量 ${sprintDone}/${sprintGoal}`),
-        ),
-        el('p', { class: 'muted tiny', style: 'margin-top:4px' },
-          `当前到期：主课词汇 ${dueCount} · 动词卡片 ${verbDue}`),
-        el('div', { class: 'sprint-energy-wrap', style: 'margin-top:10px' },
-          el('div', { class: 'sprint-energy-bars', role: 'img', 'aria-label': `今日微冲刺能量 ${sprintDone}/${sprintGoal}` }, ...energySegs),
         ),
       ),
-      el('div', { class: 'stack', style: 'gap:10px;margin-top:8px' },
-        el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
-          sprintInfo.active ? el('button', {
-            type: 'button',
-            class: 'btn btn-primary btn-sm',
-            onclick: () => this.ctx.navigate('sprint'),
-          }, `继续 (${sprintInfo.active.completed_count}/${sprintInfo.active.total_count})`) : null,
-          el('button', { type: 'button', class: 'btn btn-sm', onclick: () => launchSprint('2m') }, '2m · 5题'),
-          el('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => launchSprint('5m') }, '5m · 10题'),
-          el('button', { type: 'button', class: 'btn btn-sm', onclick: () => launchSprint('10m') }, '10m · 18题'),
-        ),
-        el('div', { class: 'pill-strip' },
-          el('button', {
-            type: 'button',
-            class: `pill-btn${this.cache.sprintSilent ? ' active' : ''}`,
-            'aria-pressed': String(Boolean(this.cache.sprintSilent)),
-            onclick: () => { this.cache.sprintSilent = !this.cache.sprintSilent; this.renderDashboard(); },
-          }, this.cache.sprintSilent ? '通勤静音：开' : '通勤静音'),
-          el('button', {
-            type: 'button',
-            class: `pill-btn${this.cache.sprintReviewOnly ? ' active' : ''}`,
-            'aria-pressed': String(Boolean(this.cache.sprintReviewOnly)),
-            onclick: () => { this.cache.sprintReviewOnly = !this.cache.sprintReviewOnly; this.renderDashboard(); },
-          }, this.cache.sprintReviewOnly ? '仅复习到期：开' : '仅复习到期'),
-        ),
-      ),
-    ) : null;
+    ) : el('div', { class: 'card card-tight' },
+      el('p', { class: 'muted' }, '当前暂无主课程词条。'),
+    );
 
-    const specialGrid = (triageCard || l98Card)
-      ? el('div', { class: 'words-hero-grid' }, triageCard, l98Card)
-      : null;
+    const secondaryCard = triageCard ? l98Card : null;
+    const heroPair = triageCard
+      ? el('div', { class: 'words-hero-grid' }, courseHeroCard, triageCard)
+      : el('div', { class: 'words-hero-grid' }, courseHeroCard, l98Card);
 
     const body = el('div', { class: 'page stack' },
       pageHead({
-        eyebrow: '单词工作台',
-        title: '今天复习什么？',
-        actions: el('span', { class: `badge ${goalMet ? 'badge-ok' : 'badge-l1'} mono` },
-          `今日新词 ${todayNew}/${goal} · 复习 ${daily.review_used}/${daily.review_limit}`),
+        eyebrow: '单词工作台 · 速背模式',
+        title: '主课单词速背与摸底',
+        actions: el('span', { class: `badge ${courseDrillCleared >= courseDrillTotal && courseDrillTotal > 0 ? 'badge-ok' : 'badge-l1'} mono` },
+          `主课过关 ${courseDrillCleared}/${courseDrillTotal} · 今日摸底 ${todayNew}/${goal}`),
       }),
-      el('div', { class: 'words-hero-grid' },
-        courseHeroCard,
-        sprintHero,
-      ),
+      heroPair,
       stats,
-      specialGrid,
+      secondaryCard,
       lessonCard,
     );
 
     this.container.replaceChildren(body);
+    void drillByLessonId;
   }
 
   async startSession(mode = 'mixed', opts = {}) {

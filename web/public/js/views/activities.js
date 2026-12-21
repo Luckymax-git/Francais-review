@@ -39,9 +39,9 @@ const ACTIVITY_META = {
   },
   drill: {
     id: 'drill',
-    title: '词汇速背 · 第 98 课',
+    title: '词汇速背（主课 + 98 课）',
     badge: '速背',
-    shortDesc: '按小分类预览 10–15 词预生成音频，两阶段听写通关，脱离记忆曲线。',
+    shortDesc: '支持第 1–11 主课与第 98 课 31 分类，预览生成中法音频，两阶段听写速通。',
   },
   dictee: {
     id: 'dictee',
@@ -202,8 +202,14 @@ export class ActivitiesView {
 
     const drillExtra = this.cache.extras?.drill;
     const catCount = Array.isArray(drillExtra?.categories) ? drillExtra.categories.length : 31;
-    const drillCleared = drillExtra?.cleared_total || 0;
-    const drillTotal = drillExtra?.total || 426;
+    const availableLessons = Array.isArray(drillExtra?.available_lessons) ? drillExtra.available_lessons : [];
+    const mainLessonCount = availableLessons.filter((l) => Number(l.id) < 90).length;
+    const drillCleared = availableLessons.length
+      ? availableLessons.reduce((acc, l) => acc + (Number(l.cleared_total) || 0), 0)
+      : (drillExtra?.cleared_total || 0);
+    const drillTotal = availableLessons.length
+      ? availableLessons.reduce((acc, l) => acc + (Number(l.total) || 0), 0)
+      : (drillExtra?.total || 426);
     const drillPct = drillTotal > 0 ? Math.min(100, Math.round((drillCleared / drillTotal) * 100)) : 0;
     cards.push(el('article', { class: 'deck-card is-sage activity-dir-card', 'data-activity-id': 'drill' },
       el('div', {},
@@ -212,13 +218,13 @@ export class ActivitiesView {
             el('span', { class: 'badge badge-l2' }, ACTIVITY_META.drill.badge),
             el('h2', { class: 'deck-card-title', style: 'margin-top:8px' }, ACTIVITY_META.drill.title),
           ),
-          el('span', { class: 'badge badge-ok' }, '分类速背'),
+          el('span', { class: 'badge badge-ok' }, '全课速背'),
         ),
         el('p', { class: 'muted tiny', style: 'margin-top:8px;line-height:1.6' }, ACTIVITY_META.drill.shortDesc),
       ),
       el('div', { style: 'margin-top:6px' },
         el('div', { class: 'deck-card-meta', style: 'margin-bottom:6px' },
-          el('span', {}, `${catCount} 个小分类`),
+          el('span', {}, mainLessonCount ? `${mainLessonCount} 主课 + ${catCount} 分类` : `${catCount} 个小分类`),
           el('span', {}, `${drillCleared}/${drillTotal} 词 (${drillPct}%)`),
         ),
         el('div', { class: 'deck-bar', style: 'margin-bottom:10px' }, el('span', { style: `width:${drillPct}%` })),
@@ -288,7 +294,7 @@ export class ActivitiesView {
       pageHead({
         eyebrow: '活动中心',
         title: '专项练习与精读工坊',
-        sub: '覆盖介词量词辨析、98 课词汇速背、三段式听写与课文逐句精读。',
+        sub: '覆盖介词量词辨析、全课词汇速背、三段式听写与课文逐句精读。',
       }),
       el('div', { class: 'deck-grid' }, ...cards),
     ));

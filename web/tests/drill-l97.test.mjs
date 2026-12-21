@@ -6,9 +6,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createContent, hydrateContentFromDb } from '../server/content.mjs';
 import {
-  openDatabase, initializeContent, upsertSupplementaryNouns,
+  openDatabase, initializeContent, initializeXV1, applyCuratedSeed, upsertSupplementaryNouns,
   upsertLesson97Vocabulary, lockLesson98ForDrill, CLOTHING_DRILL_LESSON, SUPPLEMENTARY_NOUNS_LESSON,
 } from '../server/db.mjs';
+import { createServices } from '../server/services.mjs';
+import { createLLM } from '../server/llm.mjs';
 import { resolveWordEligibility } from '../server/eligibility.mjs';
 import { createDrillService, gradeDrillAnswer, gradeDrillChineseAnswer } from '../server/drill.mjs';
 import { chineseToPinyinVariants, findUnmappedCjkChars } from '../server/pinyin.mjs';
@@ -551,4 +553,145 @@ test('un rez-de-chaussée 中文精简及全库 426 词无声调全拼判分校�
     assert.equal(gradeDrillChineseAnswer(homeById.get('l98-home-049'), '浴帘').correct, true);
     assert.equal(gradeDrillChineseAnswer(homeById.get('l98-home-049'), 'yulian').correct, true);
   });
+});
+
+test('主课第 1–11 课全转速背、导入第 10/11 课词库及摸底秒答联动速背过关', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fr-drill-l1011-'));
+  const dbPath = path.join(tmpDir, 'test.db');
+  const content = createContent(DATA_DIR);
+  const db = openDatabase(dbPath);
+  try {
+    initializeContent(db, content);
+    initializeXV1(db, content);
+    upsertSupplementaryNouns(db, content.supplementaryNounsSeed);
+    const curatedSeed = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'curated_seed.json'), 'utf8'));
+    applyCuratedSeed(db, curatedSeed);
+    upsertLesson97Vocabulary(db, content.lesson97Seed);
+    lockLesson98ForDrill(db);
+    hydrateContentFromDb(content, db);
+
+    const logger = {
+      debug() {}, info() {}, warn() {}, error() {},
+      isDebug() { return false; }, isVerbose() { return false; },
+    };
+    const llm = createLLM({ db, logger, env: { LLM_MOCK: '1' } });
+    const services = createServices({ db, content, logger, llm });
+    let rngSeed = 42;
+    const detRng = () => {
+      rngSeed = (rngSeed * 1664525 + 1013904223) >>> 0;
+      return rngSeed / 4294967296;
+    };
+    const drill = createDrillService({ db, content, logger, rng: detRng });
+
+    // 1. 验证第 10 课（41 词）与第 11 课（45 词）完整入库且保持解锁
+    const catCourse = drill.catalog({ lessonId: 'course' });
+    assert.equal(catCourse.lessons.length, 11);
+    const l10Meta = catCourse.lessons.find((l) => l.id === 10);
+    const l11Meta = catCourse.lessons.find((l) => l.id === 11);
+    assert.equal(l10Meta.total, 41);
+    assert.equal(l11Meta.total, 45);
+    assert.equal(catCourse.available_lessons.some((l) => l.id === 98), true);
+
+    const cat10 = drill.catalog({ lessonId: 10 });
+    const cat11 = drill.catalog({ lessonId: 11 });
+    assert.equal(cat10.total, 41);
+    assert.equal(cat11.total, 45);
+    assert.ok(cat10.categories.some((c) => c.name === '名词'));
+    assert.ok(cat10.categories.some((c) => c.name === '动词'));
+
+    // 2. 验证第 1 课与第 10/11 课两阶段速背完整通关及特殊判分规则（pair_form / l'anglais / une école）
+    const sess10 = drill.startSession({
+      lessonId: 10,
+      wordIds: ['imp-l10-1', 'imp-l10-8', 'imp-l10-12'],
+    });
+    assert.equal(sess10.lesson_id, 10);
+    assert.equal(sess10.words.length, 3);
+    const vitre = sess10.words.find((w) => w.word_id === 'imp-l10-8');
+    const maitre = sess10.words.find((w) => w.word_id === 'imp-l10-12');
+    assert.equal(gradeDrillAnswer(vitre, 'vitré').reason, 'missing_pair');
+    assert.equal(gradeDrillAnswer(vitre, 'vitré, vitrée').correct, true);
+    assert.equal(gradeDrillAnswer(vitre, 'vitrée vitré').correct, true);
+    assert.equal(gradeDrillAnswer(maitre, 'un maître').reason, 'missing_pair');
+    assert.equal(gradeDrillAnswer(maitre, 'un maître, une maîtresse').correct, true);
+
+    const sessMix = drill.startSession({
+      lessonId: 11,
+      wordIds: ['imp-l11-4', 'imp-l11-45'],
+    });
+    const ecole = sessMix.words.find((w) => w.word_id === 'imp-l11-4');
+    assert.equal(gradeDrillAnswer(ecole, "l'école").reason, 'elision_gender');
+    assert.equal(gradeDrillAnswer(ecole, 'une école').correct, true);
+    assert.equal(gradeDrillChineseAnswer(ecole, 'xuexiao').correct, true);
+
+    const sessL2 = drill.startSession({ lessonId: 2, wordIds: ['w2-28'] });
+    const anglais = sessL2.words[0];
+    assert.equal(gradeDrillAnswer(anglais, "l'anglais").correct, true);
+
+    // 跑通第 10 课 3 词完整速背（阶段 1 对 2 次 -> 阶段 2 双方向 + 连对 5 题）并持久化
+    const expectedFr10 = new Map([
+      ['imp-l10-1', 'un sourire'],
+      ['imp-l10-8', 'vitré, vitrée'],
+      ['imp-l10-12', 'un maître, une maîtresse'],
+    ]);
+    const expectedZh10 = new Map([
+      ['imp-l10-1', 'weixiao'],
+      ['imp-l10-8', 'zhuangshangbolide'],
+      ['imp-l10-12', 'zhuren'],
+    ]);
+    let summary10 = null;
+    for (let step = 0; step < 100; step += 1) {
+      const nxt = drill.nextQuestion(sess10.session_id);
+      if (nxt.done) {
+        summary10 = nxt.summary;
+        break;
+      }
+      const q = nxt.question;
+      const ans = q.answer_lang === 'zh' ? expectedZh10.get(q.word_id) : expectedFr10.get(q.word_id);
+      const sub = drill.submitAnswer(sess10.session_id, { questionId: q.question_id, answer: ans });
+      assert.equal(sub.correct, true, `第 10 课 ${q.word_id} (${q.answer_lang}) 答案 ${ans} 应判对`);
+      if (sub.done) {
+        summary10 = sub.summary;
+        break;
+      }
+    }
+    assert.ok(summary10);
+    assert.equal(summary10.finish_reason, 'all_cleared_streak_5');
+    assert.equal(drill.catalog({ lessonId: 10 }).cleared_total, 3);
+
+    // 3. 重置第 10 课进度不得影响第 98 课进度
+    db.prepare('INSERT OR REPLACE INTO drill_cleared (word_id, cleared_count, last_cleared_at) VALUES (?, 1, ?)').run('l98-home-001', '2026-12-20T00:00:00Z');
+    const afterReset10 = drill.resetProgress({ lessonId: 10, category: 'all' });
+    assert.equal(afterReset10.cleared_total, 0);
+    assert.equal(drill.catalog({ lessonId: 98 }).cleared_total, 1);
+
+    // 4. 验证第 10/11 课保留在摸底列表，且摸底秒答（outcome=fast）自动同步标记为速背已过关
+    const boot = services.bootstrap();
+    assert.ok(boot.triage_lessons.some((l) => l.id === 10 && l.unlearned === 41));
+    assert.ok(boot.triage_lessons.some((l) => l.id === 11 && l.unlearned === 45));
+    const triageStart = services.startWords({
+      requestId: 'req-t1',
+      mode: 'triage',
+      scope: 'course',
+      lessonId: 10,
+      words: 10,
+    });
+    assert.equal(triageStart.done, false);
+    const tq = services.nextWord(triageStart.session_id, { requestId: 'req-t2' });
+    const tWordId = tq.question.word_id;
+    const correctOpt = services.pending.get(tq.question.question_id)?.key?.correct_option;
+    const tSub = await services.answerWord({
+      session_id: triageStart.session_id,
+      question_id: tq.question.question_id,
+      answer: correctOpt,
+      response_ms: 1200,
+      active_ms: 1200,
+    }, { requestId: 'req-t3' });
+    assert.equal(tSub.correct, true);
+    assert.equal(tSub.triage_outcome, 'fast');
+    const cItem = drill.catalog({ lessonId: 10 }).items.find((it) => it.word_id === tWordId);
+    assert.equal(cItem?.cleared, true, '摸底秒答熟悉的词应同步记入第 10 课速背已过关');
+  } finally {
+    db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

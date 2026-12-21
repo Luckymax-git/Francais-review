@@ -857,7 +857,8 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
 
     if (method === 'GET' && pathname === '/api/drill/catalog') {
       if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
-      const lessonId = Number(url.searchParams.get('lesson_id')) || 98;
+      const rawLesson = url.searchParams.get('lesson_id');
+      const lessonId = rawLesson === 'course' ? 'course' : (Number(rawLesson) || 98);
       sendJson(res, 200, drill.catalog({ lessonId }));
       return true;
     }
@@ -865,8 +866,10 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
       if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
       if (!drill) throw Object.assign(new Error('drill_unavailable'), { status: 503 });
       const body = await readJson(req).catch(() => ({}));
+      const rawLesson = body.lesson_id;
+      const lessonId = rawLesson === 'course' ? 'course' : (Number(rawLesson) || 98);
       sendJson(res, 200, drill.startSession({
-        lessonId: Number(body.lesson_id) || 98,
+        lessonId,
         category: body.category || 'all',
         count: body.count ?? 12,
         onlyUncleared: body.only_uncleared !== false,

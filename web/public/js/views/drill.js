@@ -27,7 +27,8 @@ const RULE_BADGE_TEXT = {
   noun_article: '必带冠词',
   color_pair: '必写阴阳性',
   color_single: '颜色单式',
-  relaxed_phrase: '可省介词/性数',
+  pair_form: '必写阴阳性双式',
+  relaxed_phrase: '短语/动词/词条',
 };
 
 function formatDuration(ms) {
@@ -59,7 +60,7 @@ export class DrillView {
       audioPrep: { done: 0, total: 0, ready: false, failed: 0, runId: 0 },
       lastAutoplayedQid: null,
     };
-    this.cache.lessonId = 98;
+    this.cache.lessonId ||= 98;
     this.container = null;
     this.busy = false;
     this.mounted = false;
@@ -88,6 +89,28 @@ export class DrillView {
     this.keyHandler = (e) => this.onKeydown(e);
     document.addEventListener('keydown', this.keyHandler);
 
+    const pending = this.ctx.cache.pendingDrill;
+    if (pending) {
+      this.ctx.cache.pendingDrill = null;
+      stopActiveAudio();
+      const nextLid = pending.lessonId === 'course' ? 1 : (Number(pending.lessonId) || 98);
+      if (pending.count) this.cache.batchCount = Number(pending.count);
+      if (pending.onlyUncleared !== undefined) this.cache.onlyUncleared = Boolean(pending.onlyUncleared);
+      this.cache.lessonId = nextLid;
+      this.cache.selectedCategory = pending.category || 'all';
+      this.cache.catFilter = 'all';
+      this.cache.catSearch = '';
+      this.cache.question = null;
+      this.cache.feedback = null;
+      this.cache.summary = null;
+      this.cache.phase = 'dashboard';
+      await this.loadCatalog({ lessonId: nextLid });
+      if (pending.autoStart && this.mounted) {
+        await this.startNewSession();
+      }
+      return;
+    }
+
     if (this.cache.phase === 'dictation' && this.cache.sessionId && this.cache.question) {
       this.render();
       return;
@@ -101,7 +124,7 @@ export class DrillView {
       return;
     }
 
-    await this.loadCatalog({ lessonId: 98 });
+    await this.loadCatalog({ lessonId: this.cache.lessonId || 98 });
   }
 
   unmount() {
@@ -113,20 +136,29 @@ export class DrillView {
     stopActiveAudio();
   }
 
-  async loadCatalog({ lessonId = 98, silent = false } = {}) {
+  async loadCatalog({ lessonId = this.cache.lessonId || 98, silent = false } = {}) {
     if (!silent && this.container) {
       this.container.replaceChildren(skeletonPage());
     }
     try {
-      void lessonId;
-      const { data } = await get('/api/drill/catalog?lesson_id=98');
-      this.cache.lessonId = 98;
+      const lid = Number(lessonId) || 98;
+      const { data } = await get(`/api/drill/catalog?lesson_id=${lid}`);
+      this.cache.lessonId = Number(data.lesson_id) || lid;
       this.cache.catalog = data;
       this.cache.phase = 'dashboard';
       if (this.mounted) this.render();
     } catch (error) {
       toast(error?.message || '加载速背词库失败', { type: 'err' });
     }
+  }
+
+  async switchLesson(lessonId) {
+    const lid = Number(lessonId) || 98;
+    this.cache.lessonId = lid;
+    this.cache.selectedCategory = 'all';
+    this.cache.catFilter = 'all';
+    this.cache.catSearch = '';
+    await this.loadCatalog({ lessonId: lid });
   }
 
   onKeydown(event) {
@@ -181,8 +213,9 @@ export class DrillView {
     setBusy(triggerBtn, true);
     stopActiveAudio();
     try {
+      const lid = Number(this.cache.lessonId) || 98;
       const payload = {
-        lesson_id: 98,
+        lesson_id: lid,
         category: this.cache.selectedCategory || 'all',
         count: Number(this.cache.batchCount) || 12,
         only_uncleared: Boolean(this.cache.onlyUncleared),
@@ -375,10 +408,10 @@ export class DrillView {
   }
 
   async handleResetProgress() {
-    const lid = 98;
+    const lid = Number(this.cache.lessonId) || 98;
     const cat = this.cache.selectedCategory || 'all';
-    const total = this.cache.catalog?.total || 426;
-    const label = cat === 'all' ? `第 ${lid} 课全部 ${total} 词` : `「${cat}」分类`;
+    const total = this.cache.catalog?.total || 0;
+    const label = cat === 'all' ? `第 ${lid} 课全部 ${total} 词` : `第 ${lid} 课「${cat}」`;
     const ok = await confirmDialog({
       title: `重置${label}过关记录？`,
       body: '重置后这批词将重新回到待背状态，不会删除任何音频缓存。',
@@ -409,16 +442,42 @@ export class DrillView {
   renderDashboard() {
     const catalog = this.cache.catalog;
     if (!catalog) {
-      this.loadCatalog({ lessonId: 98 });
+      this.loadCatalog({ lessonId: this.cache.lessonId || 98 });
       return;
     }
-    const lid = 98;
+    const lid = Number(catalog.lesson_id) || Number(this.cache.lessonId) || 98;
+    const isMainLesson = lid < 90;
     const selectedCat = this.cache.selectedCategory || 'all';
     const allCategories = catalog.categories || [];
     const catMeta = selectedCat === 'all'
-      ? { name: '全部小分类', total: catalog.total, cleared: catalog.cleared_total, uncleared: catalog.uncleared_total }
+      ? { name: isMainLesson ? '整课词表' : '全部小分类', total: catalog.total, cleared: catalog.cleared_total, uncleared: catalog.uncleared_total }
       : (allCategories.find((c) => c.name === selectedCat) || { name: selectedCat, total: 0, cleared: 0, uncleared: 0 });
     const countChoices = [10, 12, 15];
+
+    const availableLessons = Array.isArray(catalog.available_lessons) ? catalog.available_lessons : [];
+    const lessonSwitchCard = availableLessons.length > 1
+      ? el('section', { class: 'card card-tight', 'aria-label': '切换速背课次' },
+        el('div', { class: 'row-between', style: 'gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px' },
+          el('span', { class: 'eyebrow' }, '选择速背课次（第 1–11 主课 / 第 98 课分类）'),
+          catalog.theme ? el('span', { class: 'tiny muted', lang: 'fr' }, catalog.theme) : null,
+        ),
+        el('div', { class: 'pill-strip', role: 'group', 'aria-label': '速背课次列表' },
+          ...availableLessons.map((l) => {
+            const active = Number(l.id) === lid;
+            const done = l.total > 0 && l.cleared_total >= l.total;
+            const label = Number(l.id) === 98
+              ? `第 98 课 · 专项 (${l.cleared_total}/${l.total})`
+              : `第 ${l.id} 课 (${l.cleared_total}/${l.total})${done ? ' ✓' : ''}`;
+            return el('button', {
+              type: 'button',
+              class: `pill-btn ${active ? 'active' : ''}`,
+              'aria-pressed': String(active),
+              onclick: () => this.switchLesson(l.id),
+            }, label);
+          }),
+        ),
+      )
+      : null;
 
     const rulesCard = el('div', { class: 'card card-tight' },
       el('div', { class: 'eyebrow' }, '两阶段无曲线速通规则'),
@@ -438,12 +497,14 @@ export class DrillView {
       ),
     );
 
-    const ruleDesc = '判分：名词必带冠词；9 个变位颜色写全阴阳性；楼层、方位介词与花纹材质按短语原样拼写；重音严格判错。';
+    const ruleDesc = isMainLesson
+      ? '判分：名词必带冠词（元音开头标明 un/une 者须写不定冠词）；双式词写全阴阳性；法译中支持无声调全拼；重音严格判错。'
+      : '判分：名词必带冠词；9 个变位颜色写全阴阳性；楼层、方位介词与花纹材质按短语原样拼写；重音严格判错。';
 
     const launchCard = el('section', { class: 'card drill-launch-bar', 'aria-label': '快速开始速背' },
       el('div', { class: 'row-between', style: 'gap:12px;flex-wrap:wrap;align-items:flex-start' },
         el('div', {},
-          el('div', { class: 'eyebrow' }, `当前已选分类 · 共 ${allCategories.length} 个小分类`),
+          el('div', { class: 'eyebrow' }, isMainLesson ? `第 ${lid} 课 · 共 ${allCategories.length} 个词性分类` : `当前已选分类 · 共 ${allCategories.length} 个小分类`),
           el('h2', { class: 'section-title', style: 'margin-top:2px;font-size:21px' },
             `${catMeta.name} · 总 ${catMeta.total} 词（已过关 ${catMeta.cleared} · 剩余 ${catMeta.uncleared}）`),
           el('p', { class: 'muted tiny', style: 'margin-top:4px' }, ruleDesc),
@@ -452,7 +513,7 @@ export class DrillView {
           class: 'btn btn-quiet btn-sm',
           type: 'button',
           onclick: () => this.handleResetProgress(),
-        }, '重置本分类记录'),
+        }, selectedCat === 'all' ? `重置第 ${lid} 课记录` : '重置本分类记录'),
       ),
       el('div', { class: 'row-between', style: 'gap:12px;flex-wrap:wrap;align-items:center' },
         el('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;align-items:center' },
@@ -473,7 +534,7 @@ export class DrillView {
         ),
         el('div', { class: 'row', style: 'gap:10px;align-items:center' },
           catMeta.uncleared === 0 && catMeta.total > 0
-            ? el('span', { class: 'badge badge-ok' }, '本分类已清零 ✓')
+            ? el('span', { class: 'badge badge-ok' }, '本组已清零 ✓')
             : null,
           el('button', {
             class: 'btn btn-primary btn-lg',
@@ -484,8 +545,9 @@ export class DrillView {
       ),
     );
 
-    const searchQ = String(this.cache.catSearch || '').trim().toLowerCase();
-    const catFilter = this.cache.catFilter || 'all';
+    const showSearch = allCategories.length >= 8;
+    const searchQ = showSearch ? String(this.cache.catSearch || '').trim().toLowerCase() : '';
+    const catFilter = showSearch ? (this.cache.catFilter || 'all') : 'all';
     const filteredCategories = allCategories.filter((c) => {
       if (catFilter === 'uncleared' && c.cleared >= c.total) return false;
       if (catFilter === 'cleared' && c.cleared < c.total) return false;
@@ -502,8 +564,8 @@ export class DrillView {
         onclick: () => { this.cache.selectedCategory = 'all'; this.renderDashboard(); },
       },
       el('div', { class: 'deck-card-head' },
-        el('div', { class: 'deck-card-title' }, '全部小分类合集'),
-        el('span', { class: `badge ${selectedCat === 'all' ? 'badge-l1' : ''}` }, selectedCat === 'all' ? '已选 ✓' : '全库'),
+        el('div', { class: 'deck-card-title' }, isMainLesson ? `第 ${lid} 课全课合集` : '全部小分类合集'),
+        el('span', { class: `badge ${selectedCat === 'all' ? 'badge-l1' : ''}` }, selectedCat === 'all' ? '已选 ✓' : '全课'),
       ),
       el('div', {},
         el('div', { class: 'deck-card-meta', style: 'margin-bottom:6px' },
@@ -537,7 +599,7 @@ export class DrillView {
       )));
     }
 
-    const searchInput = el('input', {
+    const searchInput = showSearch ? el('input', {
       type: 'search',
       class: 'text-input',
       placeholder: '搜索小分类（如：颜色、客厅、方位、衣物）…',
@@ -546,29 +608,31 @@ export class DrillView {
         this.cache.catSearch = e.target.value;
         this.renderDashboard();
       },
-    });
+    }) : null;
 
-    const deckSection = el('section', { class: 'card stack', 'aria-label': '选择第 98 课分类牌组' },
-      el('div', { class: 'drill-filter-row' },
-        el('div', { class: 'segmented-tabs', role: 'group', 'aria-label': '分类完成度筛选' },
-          el('button', {
-            type: 'button',
-            class: `segmented-tab ${catFilter === 'all' ? 'active' : ''}`,
-            onclick: () => { this.cache.catFilter = 'all'; this.renderDashboard(); },
-          }, `全部 (${allCategories.length})`),
-          el('button', {
-            type: 'button',
-            class: `segmented-tab ${catFilter === 'uncleared' ? 'active' : ''}`,
-            onclick: () => { this.cache.catFilter = 'uncleared'; this.renderDashboard(); },
-          }, '未清零'),
-          el('button', {
-            type: 'button',
-            class: `segmented-tab ${catFilter === 'cleared' ? 'active' : ''}`,
-            onclick: () => { this.cache.catFilter = 'cleared'; this.renderDashboard(); },
-          }, '已通关'),
-        ),
-        searchInput,
+    const filterRow = showSearch ? el('div', { class: 'drill-filter-row' },
+      el('div', { class: 'segmented-tabs', role: 'group', 'aria-label': '分类完成度筛选' },
+        el('button', {
+          type: 'button',
+          class: `segmented-tab ${catFilter === 'all' ? 'active' : ''}`,
+          onclick: () => { this.cache.catFilter = 'all'; this.renderDashboard(); },
+        }, `全部 (${allCategories.length})`),
+        el('button', {
+          type: 'button',
+          class: `segmented-tab ${catFilter === 'uncleared' ? 'active' : ''}`,
+          onclick: () => { this.cache.catFilter = 'uncleared'; this.renderDashboard(); },
+        }, '未清零'),
+        el('button', {
+          type: 'button',
+          class: `segmented-tab ${catFilter === 'cleared' ? 'active' : ''}`,
+          onclick: () => { this.cache.catFilter = 'cleared'; this.renderDashboard(); },
+        }, '已通关'),
       ),
+      searchInput,
+    ) : null;
+
+    const deckSection = el('section', { class: 'card stack', 'aria-label': `选择第 ${lid} 课分类牌组` },
+      filterRow,
       deckCards.length
         ? el('div', { class: 'deck-grid' }, ...deckCards)
         : el('p', { class: 'muted tiny' }, '没有匹配该筛选条件的小分类。'),
@@ -594,11 +658,12 @@ export class DrillView {
     const page = el('div', { class: 'page stack' },
       this.backBar(),
       pageHead({
-        eyebrow: '活动 · 第 98 课词汇速背',
-        title: `第 ${lid} 课分类速背`,
+        eyebrow: `活动 · 第 ${lid} 课词汇速背`,
+        title: isMainLesson ? `第 ${lid} 课词汇速背` : `第 ${lid} 课分类速背`,
         sub: '脱离常规记忆曲线，两阶段中法听写速通（法译中支持无声调全拼免切输入法）',
-        actions: el('span', { class: 'badge badge-ok mono' }, `总过关 ${catalog.cleared_total}/${catalog.total}`),
+        actions: el('span', { class: 'badge badge-ok mono' }, `本课过关 ${catalog.cleared_total}/${catalog.total}`),
       }),
+      lessonSwitchCard,
       launchCard,
       deckSection,
       rulesCard,
@@ -633,7 +698,7 @@ export class DrillView {
               this.cache.phase = 'dashboard';
               this.renderDashboard();
             },
-          }, '← 重选分类'),
+          }, '← 返回选课/分类'),
           el('button', {
             class: 'btn btn-primary btn-sm',
             type: 'button',
@@ -696,7 +761,7 @@ export class DrillView {
       }, '开始听写默写 →'),
     );
 
-    const lid = 98;
+    const lid = Number(this.cache.lessonId) || 98;
     const page = el('div', { class: 'page' },
       this.backBar(),
       pageHead({
@@ -967,7 +1032,7 @@ export class DrillView {
           class: 'btn btn-quiet',
           type: 'button',
           onclick: () => this.loadCatalog({ lessonId: this.cache.lessonId || 98 }),
-        }, '返回分类首页'),
+        }, '返回速背首页'),
       ),
     );
 

@@ -1151,6 +1151,17 @@ export function createServices({ content, db, logger, llm, secrets = null, tts =
 
       const placed = triagePlace(stateBefore, { outcome, now: answerNow, day, dueAt });
       saveState(db, placed.state);
+      if (outcome === 'fast') {
+        try {
+          db.prepare(`
+            INSERT INTO drill_cleared (word_id, cleared_count, last_cleared_at)
+            VALUES (?, 1, ?)
+            ON CONFLICT(word_id) DO UPDATE SET
+              cleared_count = drill_cleared.cleared_count + 1,
+              last_cleared_at = excluded.last_cleared_at
+          `).run(word.id, placed.state.updated_at || new Date().toISOString());
+        } catch { /* ignore if drill_cleared not initialized */ }
+      }
       const attemptId = logAttempt(db, {
         request_id: requestId, session_id: sessionId, word_id: word.id, question_type: 'triage_mcq',
         layer: 1, prompt: word.lemma, answer: dontKnow ? '[dont_know]' : answerText,
