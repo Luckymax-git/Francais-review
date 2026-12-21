@@ -157,7 +157,7 @@ function renderInlineSentenceTokens(sentenceFr, vocabList = [], { onVocabClick =
     .filter((v) => v?.surface && v.is_unknown !== false)
     .map((v) => ({
       surface: String(v.surface).trim(),
-      lemma: String(v.lemma || v.surface).trim().toLowerCase(),
+      focusKey: String(v.vocab_id || v.lemma || v.surface).trim().toLowerCase(),
     }))
     .filter((v) => v.surface.length >= 2)
     .sort((a, b) => b.surface.length - a.surface.length);
@@ -172,7 +172,7 @@ function renderInlineSentenceTokens(sentenceFr, vocabList = [], { onVocabClick =
     while (idx !== -1) {
       const end = idx + needle.length;
       const overlaps = ranges.some((r) => !(end <= r.start || idx >= r.end));
-      if (!overlaps) ranges.push({ start: idx, end, lemma: entry.lemma });
+      if (!overlaps) ranges.push({ start: idx, end, focusKey: entry.focusKey });
       idx = lower.indexOf(needle, end);
     }
   }
@@ -185,11 +185,11 @@ function renderInlineSentenceTokens(sentenceFr, vocabList = [], { onVocabClick =
     if (r.start > cursor) nodes.push(document.createTextNode(bindFrenchPunctuation(text.slice(cursor, r.start))));
     const mark = el('span', {
       class: 'article-unk-mark',
-      dataset: { lemma: r.lemma },
+      dataset: { lemma: r.focusKey },
       onclick: onVocabClick
         ? (e) => {
           e.stopPropagation();
-          onVocabClick(r.lemma);
+          onVocabClick(r.focusKey);
         }
         : null,
     }, text.slice(r.start, r.end));
@@ -1197,17 +1197,37 @@ export class ArticlesView {
     const isPinned = pinnedSet.has(Number(s.index));
     const isKey = Boolean(s.is_key_sentence || isPinned);
     const shortTarget = targetLessonShort(art);
-    const vocabByLemma = new Map(vocabList.map((v) => [String(v.lemma || v.surface).toLowerCase(), v]));
+    const vocabById = new Map();
+    const vocabByLemma = new Map();
+    const vocabBySurface = new Map();
+    for (const v of vocabList) {
+      if (v.id) vocabById.set(String(v.id).toLowerCase(), v);
+      const lk = String(v.lemma || v.surface || '').trim().toLowerCase();
+      if (lk && !vocabByLemma.has(lk)) vocabByLemma.set(lk, v);
+      const sk = String(v.surface || '').trim().toLowerCase();
+      if (sk && !vocabBySurface.has(sk)) vocabBySurface.set(sk, v);
+    }
 
     let focusedRow = null;
     const vocabNodes = (s.vocab && s.vocab.length)
       ? el('div', { class: 'article-vocab-list' },
         ...s.vocab.map((v) => {
-          const lemmaKey = String(v.lemma || v.surface).toLowerCase();
-          const master = vocabByLemma.get(lemmaKey);
+          const idKey = String(v.vocab_id || '').trim().toLowerCase();
+          const lemmaKey = String(v.lemma || v.surface || '').trim().toLowerCase();
+          const surfaceKey = String(v.surface || '').trim().toLowerCase();
+          const master = (idKey && vocabById.get(idKey))
+            || vocabByLemma.get(lemmaKey)
+            || vocabBySurface.get(surfaceKey)
+            || null;
           const isCollected = Boolean(master?.collected ?? v.collected);
           const isUnknown = (master ? master.is_unknown : v.is_unknown) !== false;
-          const isFocused = Boolean(focusLemma && lemmaKey === String(focusLemma).toLowerCase());
+          const focusNeedle = String(focusLemma || '').trim().toLowerCase();
+          const isFocused = Boolean(
+            focusNeedle
+            && ((idKey && focusNeedle === idKey)
+              || focusNeedle === lemmaKey
+              || focusNeedle === surfaceKey),
+          );
           const row = el('div', { class: `article-vocab-row ${isFocused ? 'is-focused-vocab' : ''}` },
             el('div', { class: 'row-between', style: 'gap:8px;flex-wrap:nowrap;align-items:flex-start' },
               el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center;flex:1;min-width:0' },

@@ -393,26 +393,100 @@ export function createArticleService({ db, content, llm = null, logger = null, r
     const rawList = Array.isArray(analysis?.vocab_list) ? analysis.vocab_list : [];
     const evalVocabList = rawList.map((v) => evaluateVocabEntry(v, lessonNo, vocabCtx));
     const byKey = new Map();
+    const usedIds = new Set();
+
+    const registerItem = (v) => {
+      if (v.id) usedIds.add(String(v.id));
+      const keys = [
+        comparisonKey(v.lemma || v.surface),
+        comparisonKey(stripLeadingFrenchArticle(v.lemma || v.surface)),
+        comparisonKey(v.surface),
+      ].filter(Boolean);
+      for (const k of keys) {
+        if (!byKey.has(k)) byKey.set(k, v);
+      }
+    };
+
     for (const v of evalVocabList) {
-      const k1 = comparisonKey(v.lemma || v.surface);
-      const k2 = comparisonKey(stripLeadingFrenchArticle(v.lemma || v.surface));
-      if (k1) byKey.set(k1, v);
-      if (k2 && !byKey.has(k2)) byKey.set(k2, v);
+      if (!Array.isArray(v.sentence_indices)) v.sentence_indices = [];
+      registerItem(v);
     }
 
-    const sentences = (Array.isArray(analysis?.sentences) ? analysis.sentences : []).map((s) => ({
-      ...s,
-      vocab: (Array.isArray(s.vocab) ? s.vocab : []).map((sv) => {
-        const master = byKey.get(comparisonKey(sv.lemma || sv.surface))
-          || byKey.get(comparisonKey(stripLeadingFrenchArticle(sv.lemma || sv.surface)));
+    const sentences = (Array.isArray(analysis?.sentences) ? analysis.sentences : []).map((s) => {
+      const sentIdx = Number(s.index);
+      const nextVocab = (Array.isArray(s.vocab) ? s.vocab : []).map((sv) => {
+        const svLemma = String(sv?.lemma || sv?.surface || '').trim();
+        const svSurface = String(sv?.surface || svLemma).trim();
+        const lookupKeys = [
+          comparisonKey(svLemma),
+          comparisonKey(stripLeadingFrenchArticle(svLemma)),
+          comparisonKey(svSurface),
+        ].filter(Boolean);
+
+        let master = null;
+        for (const k of lookupKeys) {
+          if (byKey.has(k)) {
+            master = byKey.get(k);
+            break;
+          }
+        }
+
+        if (!master && svLemma) {
+          const basisKey = comparisonKey(svLemma) || 'word';
+          let synthId = `av_s_${crypto.createHash('sha256').update(basisKey).digest('hex').slice(0, 8)}`;
+          while (usedIds.has(synthId)) synthId = `${synthId}_x`;
+          const pos = String(sv?.pos || 'expr.').trim();
+          const gender = ['m', 'f', 'none'].includes(String(sv?.gender || 'none')) ? String(sv.gender) : 'none';
+          const answerDisplay = String(sv?.answer_display || svLemma || svSurface).trim();
+          const isSingleNoun = /^n\./i.test(pos) && (gender === 'm' || gender === 'f')
+            && !/\s/.test(stripLeadingFrenchArticle(svLemma));
+          const meaningZh = String(sv?.meaning_zh || '').trim() || svLemma;
+          const zhSynonyms = Array.isArray(sv?.zh_synonyms) && sv.zh_synonyms.length
+            ? sv.zh_synonyms.map((x) => String(x || '').trim()).filter(Boolean)
+            : meaningZh.split(/[，,、；;/]+/).map((x) => x.trim()).filter(Boolean);
+          const acceptedFr = Array.isArray(sv?.accepted_fr) && sv.accepted_fr.length
+            ? sv.accepted_fr.map((x) => String(x || '').trim()).filter(Boolean)
+            : [...new Set([answerDisplay, svSurface, svLemma].filter(Boolean))];
+
+          const synthesized = evaluateVocabEntry({
+            id: synthId,
+            surface: svSurface,
+            lemma: svLemma,
+            answer_display: answerDisplay,
+            pos,
+            gender,
+            meaning_zh: meaningZh,
+            zh_synonyms: zhSynonyms,
+            accepted_fr: acceptedFr,
+            is_unknown: sv?.is_unknown !== false,
+            grading_rule: isSingleNoun ? 'noun_article' : 'relaxed_phrase',
+            note_zh: String(sv?.note_zh || '').trim(),
+            sentence_indices: Number.isInteger(sentIdx) && sentIdx > 0 ? [sentIdx] : [],
+          }, lessonNo, vocabCtx);
+
+          evalVocabList.push(synthesized);
+          registerItem(synthesized);
+          master = synthesized;
+        } else if (master && Number.isInteger(sentIdx) && sentIdx > 0 && !master.sentence_indices.includes(sentIdx)) {
+          master.sentence_indices.push(sentIdx);
+        }
+
         const evaluated = evaluateVocabEntry(sv, lessonNo, vocabCtx);
         return {
           ...evaluated,
+          vocab_id: master?.id || null,
           is_unknown: master ? master.is_unknown : evaluated.is_unknown,
           collected: master ? master.collected : evaluated.collected,
+          custom_word_id: master ? master.custom_word_id : evaluated.custom_word_id,
+          target_lesson_no: master ? master.target_lesson_no : evaluated.target_lesson_no,
         };
-      }),
-    }));
+      });
+
+      return {
+        ...s,
+        vocab: nextVocab,
+      };
+    });
 
     return {
       ...analysis,

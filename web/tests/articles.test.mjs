@@ -298,7 +298,7 @@ test('三关闯关状态机：生词全拼+回队、原句挖空、重点生句�
   });
 });
 
-test('导入完整扩展词库后重新评估第 11 课超纲词并入库第 11 课速背', async () => {
+test('导入完整扩展词库后重新评估第 11 课超纲词并入库第 11 课速背（含全量句内词对齐）', async () => {
   await withTempEnv({ llmMock: '1' }, async ({ db, content, articles, drill }) => {
     const curatedSeed = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'curated_seed.json'), 'utf8'));
     applyCuratedSeed(db, curatedSeed);
@@ -307,20 +307,37 @@ test('导入完整扩展词库后重新评估第 11 课超纲词并入库第 11 
 
     const beforeEval = articles.reEvaluateArticle('seed-lesson-11');
     assert.equal(beforeEval.unknown_before, 31);
-    assert.equal(beforeEval.unknown_after, 8, '覆盖 L1-L11 + L98 后，第 11 课精读仅剩 8 个真实超纲词');
+    assert.equal(beforeEval.unknown_after, 14, '覆盖 L1-L11 + L98 并补齐句内词后，第 11 课精读共 14 个真实超纲词');
     const byId = new Map(beforeEval.analysis.vocab_list.map((v) => [v.id, v]));
+
+    // 校验所有句子的全部 vocab 条目都能通过 vocab_id 在 vocab_list 中定位（保障右侧按钮 100% 渲染）
+    for (const s of beforeEval.analysis.sentences) {
+      for (const sv of s.vocab || []) {
+        assert.ok(sv.vocab_id, `第 ${s.index} 句 ${sv.lemma} 必须绑定 vocab_id`);
+        assert.ok(byId.has(sv.vocab_id), `第 ${s.index} 句 ${sv.lemma} 的 vocab_id 必须在 vocab_list 中存在`);
+      }
+    }
+
     assert.equal(byId.get('av_2')?.is_unknown, false, 'bienvenue 已在第 11 课，不应再标超纲');
     assert.equal(byId.get('av_14')?.is_unknown, false, 'atelier 已在第 11 课，不应再标超纲');
     assert.equal(byId.get('av_28')?.is_unknown, false, 'placard 已在第 98 课，不应再标超纲');
     assert.equal(byId.get('av_16')?.is_unknown, true, 'peindre 确实超纲');
     assert.equal(byId.get('av_17')?.is_unknown, true, 'doué 确实超纲');
 
+    // 验证原本遗漏的超纲词（如 au bout de / organiser / revenir / ouvrir）已被补全且支持单独收录
+    const sent24AuBout = beforeEval.analysis.sentences.find((s) => s.index === 24)?.vocab.find((v) => v.lemma === 'au bout de');
+    assert.equal(sent24AuBout?.is_unknown, true, 'au bout de 应为超纲词');
+    assert.ok(sent24AuBout?.vocab_id);
+    const singleCollect = articles.collectVocabToDrill('seed-lesson-11', { vocabIds: [sent24AuBout.vocab_id] });
+    assert.equal(singleCollect.added_count, 1);
+    assert.equal(singleCollect.target_lesson_no, 11);
+
     const beforeL11Total = drill.catalog({ lessonId: 11 }).total;
-    assert.equal(beforeL11Total, 28);
+    assert.equal(beforeL11Total, 29);
     const collected = articles.collectVocabToDrill('seed-lesson-11');
     assert.equal(collected.target_lesson_no, 11);
-    assert.equal(collected.added_count, 8);
-    assert.equal(drill.catalog({ lessonId: 11 }).total, 36);
+    assert.equal(collected.added_count, 13);
+    assert.equal(drill.catalog({ lessonId: 11 }).total, 42);
     assert.equal(drill.catalog({ lessonId: 98 }).total, 426);
     assert.equal(collected.article.unknown_vocab_count, 0, '全部超纲词收录入第 11 课后，超纲数为 0');
   });
