@@ -727,6 +727,50 @@ test('主课第 1–11 课全转速背、导入第 10/11 课词库及摸底秒�
     assert.equal(tSub.triage_outcome, 'fast');
     const cItem = drill.catalog({ lessonId: 10 }).items.find((it) => it.word_id === tWordId);
     assert.equal(cItem?.cleared, true, '摸底秒答熟悉的词应同步记入第 10 课速背已过关');
+
+    // 5. 验证每课“自选单词速背”边界：单选 1 词通关、跨词性多选、第 98 课跨分类自选、复刷已过关词、无效 wordIds 报错
+    const sessSingle = drill.startSession({ lessonId: 11, wordIds: ['imp-l11-4'] });
+    assert.equal(sessSingle.words.length, 1);
+    let singleSummary = null;
+    for (let step = 0; step < 30; step += 1) {
+      const nxt = drill.nextQuestion(sessSingle.session_id);
+      if (nxt.done) { singleSummary = nxt.summary; break; }
+      const q = nxt.question;
+      const ans = q.answer_lang === 'zh' ? 'xuexiao' : 'une école';
+      const sub = drill.submitAnswer(sessSingle.session_id, { questionId: q.question_id, answer: ans });
+      assert.equal(sub.correct, true);
+      if (sub.done) { singleSummary = sub.summary; break; }
+    }
+    assert.ok(singleSummary, '单选 1 词也应正常跑通两阶段并连对 5 题通关');
+    assert.equal(drill.catalog({ lessonId: 11 }).items.find((x) => x.word_id === 'imp-l11-4')?.cleared, true);
+
+    // 复刷已过关词，cleared_count 应递增
+    const sessReplay = drill.startSession({ lessonId: 11, wordIds: ['imp-l11-4'] });
+    for (let step = 0; step < 30; step += 1) {
+      const nxt = drill.nextQuestion(sessReplay.session_id);
+      if (nxt.done) break;
+      const ans = nxt.question.answer_lang === 'zh' ? 'xuexiao' : 'une école';
+      const sub = drill.submitAnswer(sessReplay.session_id, { questionId: nxt.question.question_id, answer: ans });
+      if (sub.done) break;
+    }
+    assert.equal(drill.catalog({ lessonId: 11 }).items.find((x) => x.word_id === 'imp-l11-4')?.cleared_count, 2);
+
+    // 主课跨词性自选多词 & 第 98 课跨分类自选多词
+    const sessL10Multi = drill.startSession({
+      lessonId: 10,
+      wordIds: ['imp-l10-1', 'imp-l10-8', 'imp-l10-30', 'imp-l10-34'],
+    });
+    assert.equal(sessL10Multi.words.length, 4);
+    const sessL98Cross = drill.startSession({
+      lessonId: 98,
+      wordIds: ['l97-001', 'l97-028', 'l98-home-001'],
+    });
+    assert.equal(sessL98Cross.words.length, 3);
+
+    assert.throws(
+      () => drill.startSession({ lessonId: 11, wordIds: ['nonexistent-word-id'] }),
+      (err) => err?.message === 'no_matching_drill_words' && err?.status === 400,
+    );
   } finally {
     db.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

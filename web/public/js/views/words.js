@@ -232,12 +232,13 @@ export class WordsView {
     const l98Cleared = Number(l98Summary.cleared_total) || 0;
     const l98Cats = Number(l98Summary.category_count) || 31;
 
-    const openDrillLesson = (lessonId, { autoStart = false, count = null, onlyUncleared = true } = {}) => {
+    const openDrillLesson = (lessonId, { autoStart = false, count = null, onlyUncleared = true, focusPicker = false } = {}) => {
       this.ctx.cache.pendingDrill = {
         lessonId: Number(lessonId) || 98,
         autoStart: Boolean(autoStart),
         count: count ? Number(count) : undefined,
         onlyUncleared: Boolean(onlyUncleared),
+        focusPicker: Boolean(focusPicker),
       };
       this.ctx.cache.activities = { ...(this.ctx.cache.activities || {}), activeId: 'drill' };
       this.ctx.navigate('activities');
@@ -326,8 +327,8 @@ export class WordsView {
         el('button', {
           class: 'btn btn-quiet btn-sm',
           type: 'button',
-          onclick: () => openDrillLesson(selectedMain.id, { autoStart: false }),
-        }, '查看词表 →'),
+          onclick: () => openDrillLesson(selectedMain.id, { autoStart: false, focusPicker: true }),
+        }, '自选单词 / 词表 →'),
       ),
     );
 
@@ -440,6 +441,11 @@ export class WordsView {
                   lesson.cleared >= lesson.total && lesson.total > 0
                     ? el('span', { class: 'badge badge-ok' }, '已清零 ✓')
                     : el('span', { class: 'badge' }, '速背中'),
+                  el('button', {
+                    type: 'button',
+                    class: 'btn btn-quiet btn-sm',
+                    onclick: () => openDrillLesson(lesson.id, { autoStart: false, focusPicker: true }),
+                  }, '自选词'),
                   el('button', {
                     type: 'button',
                     class: 'btn btn-quiet btn-sm',

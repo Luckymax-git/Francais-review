@@ -49,6 +49,11 @@ export class DrillView {
       selectedCategory: 'all',
       catFilter: 'all', // all | uncleared | cleared
       catSearch: '',
+      wordFilter: 'all', // all | uncleared | cleared | selected
+      wordSearch: '',
+      selectedByLesson: {},
+      lastCustomWordIds: null,
+      isCustomBatch: false,
       batchCount: 12,
       onlyUncleared: true,
       sessionId: null,
@@ -61,12 +66,16 @@ export class DrillView {
       lastAutoplayedQid: null,
     };
     this.cache.lessonId ||= 98;
+    this.cache.wordFilter ||= 'all';
+    this.cache.wordSearch ||= '';
+    this.cache.selectedByLesson ||= {};
     this.container = null;
     this.busy = false;
     this.mounted = false;
     this.keyHandler = null;
     this.prepStatusNode = null;
     this.prepFillNode = null;
+    this.pickerRefs = null;
   }
 
   backBar() {
@@ -100,6 +109,8 @@ export class DrillView {
       this.cache.selectedCategory = pending.category || 'all';
       this.cache.catFilter = 'all';
       this.cache.catSearch = '';
+      this.cache.wordFilter = 'all';
+      this.cache.wordSearch = '';
       this.cache.question = null;
       this.cache.feedback = null;
       this.cache.summary = null;
@@ -107,6 +118,10 @@ export class DrillView {
       await this.loadCatalog({ lessonId: nextLid });
       if (pending.autoStart && this.mounted) {
         await this.startNewSession();
+      } else if (pending.focusPicker && this.mounted) {
+        setTimeout(() => {
+          this.pickerRefs?.pickerCard?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 50);
       }
       return;
     }
@@ -158,7 +173,22 @@ export class DrillView {
     this.cache.selectedCategory = 'all';
     this.cache.catFilter = 'all';
     this.cache.catSearch = '';
+    this.cache.wordFilter = 'all';
+    this.cache.wordSearch = '';
     await this.loadCatalog({ lessonId: lid });
+  }
+
+  getSelectedIds(lessonId = this.cache.lessonId || 98) {
+    const lid = String(Number(lessonId) || 98);
+    this.cache.selectedByLesson ||= {};
+    const raw = this.cache.selectedByLesson[lid];
+    return new Set(Array.isArray(raw) ? raw : []);
+  }
+
+  setSelectedIds(idSet, lessonId = this.cache.lessonId || 98) {
+    const lid = String(Number(lessonId) || 98);
+    this.cache.selectedByLesson ||= {};
+    this.cache.selectedByLesson[lid] = [...idSet];
   }
 
   onKeydown(event) {
@@ -222,6 +252,11 @@ export class DrillView {
       };
       if (Array.isArray(wordIds) && wordIds.length) {
         payload.word_ids = wordIds;
+        this.cache.isCustomBatch = true;
+        this.cache.lastCustomWordIds = [...wordIds];
+      } else {
+        this.cache.isCustomBatch = false;
+        this.cache.lastCustomWordIds = null;
       }
       const { data } = await post('/api/drill/start', payload);
       this.cache.sessionId = data.session_id;
@@ -429,6 +464,190 @@ export class DrillView {
     }
   }
 
+  /* ------------------------------ 词表自选速背（零闪烁局部 Patch） ------------------------------ */
+
+  getFilteredPickerItems() {
+    const catalog = this.cache.catalog;
+    if (!catalog) return { baseItems: [], visibleItems: [], lid: 98, selectedCat: 'all' };
+    const lid = Number(catalog.lesson_id) || Number(this.cache.lessonId) || 98;
+    const selectedCat = this.cache.selectedCategory || 'all';
+    const wordFilter = this.cache.wordFilter || 'all';
+    const q = String(this.cache.wordSearch || '').trim().toLowerCase();
+    const selectedSet = this.getSelectedIds(lid);
+
+    const allItems = Array.isArray(catalog.items) ? catalog.items : [];
+    const baseItems = wordFilter === 'selected'
+      ? allItems.filter((it) => selectedSet.has(it.word_id))
+      : allItems.filter((it) => selectedCat === 'all' || it.category === selectedCat);
+
+    const visibleItems = baseItems.filter((it) => {
+      if (wordFilter === 'uncleared' && it.cleared) return false;
+      if (wordFilter === 'cleared' && !it.cleared) return false;
+      if (wordFilter === 'selected' && !selectedSet.has(it.word_id)) return false;
+      if (q) {
+        const hay = `${it.answer_display || ''} ${it.sense_zh || ''} ${it.category || ''} ${it.sub_group || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return { baseItems, visibleItems, lid, selectedCat, allItems };
+  }
+
+  patchWordPickerSelectionState() {
+    const refs = this.pickerRefs;
+    const catalog = this.cache.catalog;
+    if (!refs || !catalog) return;
+    const lid = Number(catalog.lesson_id) || Number(this.cache.lessonId) || 98;
+    const selectedSet = this.getSelectedIds(lid);
+    const allItems = Array.isArray(catalog.items) ? catalog.items : [];
+    const itemMap = new Map(allItems.map((it) => [it.word_id, it]));
+    const selectedItems = [...selectedSet].map((id) => itemMap.get(id)).filter(Boolean);
+    const count = selectedItems.length;
+
+    if (refs.selectedTabBtn) {
+      refs.selectedTabBtn.textContent = `已选 (${count})`;
+    }
+
+    if (refs.launchCustomBtn) {
+      refs.launchCustomBtn.disabled = count === 0;
+      refs.launchCustomBtn.textContent = count > 0 ? `速背已选 (${count} 词)` : '自选词速背';
+      refs.launchCustomBtn.classList.toggle('btn-ok', count > 0);
+    }
+
+    if (refs.trayNode) {
+      refs.trayNode.classList.toggle('has-selection', count > 0);
+      const previewChips = selectedItems.slice(0, 6).map((it) => el('span', { class: 'badge badge-l1', lang: 'fr' }, it.answer_display));
+      if (selectedItems.length > 6) {
+        previewChips.push(el('span', { class: 'tiny muted' }, `+${selectedItems.length - 6} 词`));
+      }
+      const startBtn = el('button', {
+        type: 'button',
+        class: 'btn btn-primary btn-sm',
+        disabled: count === 0,
+        onclick: (e) => {
+          if (count > 0) this.startNewSession({ wordIds: selectedItems.map((x) => x.word_id), triggerBtn: e.currentTarget });
+        },
+      }, el('span', { html: icon('play', 14), 'aria-hidden': 'true' }), count > 0 ? `开始速背已选 (${count} 词) →` : '请先点选单词');
+
+      const clearBtn = count > 0 ? el('button', {
+        type: 'button',
+        class: 'btn btn-quiet btn-sm',
+        onclick: () => this.selectPickerBatch('clear'),
+      }, '清空已选') : null;
+
+      refs.trayNode.replaceChildren(
+        el('div', { class: 'drill-picker-tray-info' },
+          count > 0
+            ? el('strong', { style: 'font-size:14px' }, `已自选 ${count} 个单词`)
+            : el('span', { class: 'muted tiny' }, '点击下方任意单词即可勾选，支持自选 1 个或多个单词针对性速背'),
+          count > 0 ? el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;margin-top:6px' }, ...previewChips) : null,
+        ),
+        el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
+          clearBtn,
+          startBtn,
+        ),
+      );
+    }
+  }
+
+  patchWordPickerGrid() {
+    const refs = this.pickerRefs;
+    if (!refs?.grid) return;
+    const { baseItems, visibleItems, lid } = this.getFilteredPickerItems();
+    const selectedSet = this.getSelectedIds(lid);
+    refs.wordBtnMap = new Map();
+
+    if (refs.countLabel) {
+      refs.countLabel.textContent = `显示 ${visibleItems.length} / ${baseItems.length} 词`;
+    }
+
+    if (refs.filterBtns) {
+      const wf = this.cache.wordFilter || 'all';
+      for (const [key, btn] of Object.entries(refs.filterBtns)) {
+        btn.classList.toggle('active', wf === key);
+      }
+    }
+
+    if (!visibleItems.length) {
+      refs.grid.replaceChildren(
+        el('p', { class: 'muted tiny', style: 'grid-column:1/-1;padding:12px 4px;margin:0' },
+          (this.cache.wordFilter === 'selected')
+            ? '当前尚未勾选任何单词；请切换回「全部」或「未过关」点击卡片勾选。'
+            : '没有匹配该筛选或关键词的单词。'),
+      );
+      this.patchWordPickerSelectionState();
+      return;
+    }
+
+    const cards = visibleItems.map((it) => {
+      const isSelected = selectedSet.has(it.word_id);
+      const checkNode = el('span', { class: 'drill-pick-check', 'aria-hidden': 'true' }, isSelected ? '✓' : '');
+      const btn = el('button', {
+        type: 'button',
+        role: 'checkbox',
+        'aria-checked': String(isSelected),
+        class: `drill-word-pick ${isSelected ? 'is-selected' : ''} ${it.cleared ? 'is-cleared' : ''}`.trim(),
+        dataset: { wordId: it.word_id },
+        onclick: () => this.togglePickWord(it.word_id),
+      },
+      el('div', { class: 'drill-pick-top' },
+        el('span', { class: 'drill-fr-word', lang: 'fr' }, it.answer_display),
+        checkNode,
+      ),
+      el('div', { class: 'drill-pick-zh' }, it.sense_zh),
+      el('div', { class: 'drill-pick-meta' },
+        el('span', { class: 'tiny muted' }, it.category || it.sub_group),
+        it.cleared
+          ? el('span', { class: 'badge badge-ok' }, '已过关')
+          : (it.in_l9 ? el('span', { class: 'badge' }, 'L9') : null),
+      ));
+      refs.wordBtnMap.set(it.word_id, { btn, checkNode });
+      return btn;
+    });
+
+    refs.grid.replaceChildren(...cards);
+    this.patchWordPickerSelectionState();
+  }
+
+  togglePickWord(wordId) {
+    const lid = Number(this.cache.lessonId) || 98;
+    const selectedSet = this.getSelectedIds(lid);
+    const nextSelected = !selectedSet.has(wordId);
+    if (nextSelected) selectedSet.add(wordId);
+    else selectedSet.delete(wordId);
+    this.setSelectedIds(selectedSet, lid);
+
+    if (this.cache.wordFilter === 'selected' && !nextSelected) {
+      this.patchWordPickerGrid();
+      return;
+    }
+
+    const entry = this.pickerRefs?.wordBtnMap?.get(wordId);
+    if (entry) {
+      entry.btn.classList.toggle('is-selected', nextSelected);
+      entry.btn.setAttribute('aria-checked', String(nextSelected));
+      entry.checkNode.textContent = nextSelected ? '✓' : '';
+    }
+    this.patchWordPickerSelectionState();
+  }
+
+  selectPickerBatch(mode) {
+    const { visibleItems, lid } = this.getFilteredPickerItems();
+    const selectedSet = this.getSelectedIds(lid);
+    if (mode === 'clear') {
+      selectedSet.clear();
+    } else if (mode === 'visible') {
+      for (const it of visibleItems) selectedSet.add(it.word_id);
+    } else if (mode === 'uncleared') {
+      for (const it of visibleItems) {
+        if (!it.cleared) selectedSet.add(it.word_id);
+      }
+    }
+    this.setSelectedIds(selectedSet, lid);
+    this.patchWordPickerGrid();
+  }
+
   /* ------------------------------ 渲染分发 ------------------------------ */
 
   render() {
@@ -445,6 +664,7 @@ export class DrillView {
       this.loadCatalog({ lessonId: this.cache.lessonId || 98 });
       return;
     }
+    this.pickerRefs = null;
     const lid = Number(catalog.lesson_id) || Number(this.cache.lessonId) || 98;
     const isMainLesson = lid < 90;
     const selectedCat = this.cache.selectedCategory || 'all';
@@ -453,6 +673,18 @@ export class DrillView {
       ? { name: isMainLesson ? '整课词表' : '全部小分类', total: catalog.total, cleared: catalog.cleared_total, uncleared: catalog.uncleared_total }
       : (allCategories.find((c) => c.name === selectedCat) || { name: selectedCat, total: 0, cleared: 0, uncleared: 0 });
     const countChoices = [10, 12, 15];
+
+    // 清理本课已不存在的失效 ID（如重启去重或重置后保持干净）
+    const validIds = new Set((catalog.items || []).map((it) => it.word_id));
+    const currentSelected = this.getSelectedIds(lid);
+    let cleaned = false;
+    for (const id of [...currentSelected]) {
+      if (!validIds.has(id)) {
+        currentSelected.delete(id);
+        cleaned = true;
+      }
+    }
+    if (cleaned) this.setSelectedIds(currentSelected, lid);
 
     const availableLessons = Array.isArray(catalog.available_lessons) ? catalog.available_lessons : [];
     const lessonSwitchCard = availableLessons.length > 1
@@ -501,6 +733,16 @@ export class DrillView {
       ? '判分：名词必带冠词（元音开头标明 un/une 者须写不定冠词）；双式词写全阴阳性；法译中支持无声调全拼；重音严格判错。'
       : '判分：名词必带冠词；9 个变位颜色写全阴阳性；楼层、方位介词与花纹材质按短语原样拼写；重音严格判错。';
 
+    const launchCustomBtn = el('button', {
+      type: 'button',
+      class: `btn btn-quiet btn-lg ${currentSelected.size > 0 ? 'btn-ok' : ''}`.trim(),
+      disabled: currentSelected.size === 0,
+      onclick: (e) => {
+        const ids = [...this.getSelectedIds(lid)];
+        if (ids.length) this.startNewSession({ wordIds: ids, triggerBtn: e.currentTarget });
+      },
+    }, currentSelected.size > 0 ? `速背已选 (${currentSelected.size} 词)` : '自选词速背');
+
     const launchCard = el('section', { class: 'card drill-launch-bar', 'aria-label': '快速开始速背' },
       el('div', { class: 'row-between', style: 'gap:12px;flex-wrap:wrap;align-items:flex-start' },
         el('div', {},
@@ -532,10 +774,11 @@ export class DrillView {
             onclick: () => { this.cache.onlyUncleared = !this.cache.onlyUncleared; this.renderDashboard(); },
           }, this.cache.onlyUncleared ? '优先未过关词 ✓' : '全部随机抽取'),
         ),
-        el('div', { class: 'row', style: 'gap:10px;align-items:center' },
+        el('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;align-items:center' },
           catMeta.uncleared === 0 && catMeta.total > 0
             ? el('span', { class: 'badge badge-ok' }, '本组已清零 ✓')
             : null,
+          launchCustomBtn,
           el('button', {
             class: 'btn btn-primary btn-lg',
             type: 'button',
@@ -638,21 +881,84 @@ export class DrillView {
         : el('p', { class: 'muted tiny' }, '没有匹配该筛选条件的小分类。'),
     );
 
-    const previewTable = el('details', { class: 'card card-tight' },
-      el('summary', { class: 'drill-summary-toggle' },
-        `查看「${catMeta.name}」词表（${catMeta.total} 词）`),
-      el('div', { class: 'drill-catalog-grid', style: 'margin-top:12px' },
-        ...catalog.items
-          .filter((it) => selectedCat === 'all' || it.category === selectedCat)
-          .map((it) => el('div', { class: `drill-catalog-row ${it.cleared ? 'cleared' : ''}` },
-            el('div', {},
-              el('span', { class: 'drill-fr-word', lang: 'fr' }, it.answer_display),
-              it.in_l9 ? el('span', { class: 'badge', style: 'margin-left:6px' }, 'L9') : null,
-              it.cleared ? el('span', { class: 'badge badge-ok', style: 'margin-left:6px' }, '已过关') : null,
-            ),
-            el('div', { class: 'muted tiny' }, `${it.sub_group} · ${it.sense_zh}`),
-          )),
+    const countLabel = el('span', { class: 'badge mono' });
+    const trayNode = el('div', { class: 'drill-picker-tray' });
+    const pickerGrid = el('div', { class: 'drill-picker-grid' });
+
+    const wf = this.cache.wordFilter || 'all';
+    const filterBtnAll = el('button', {
+      type: 'button',
+      class: `segmented-tab ${wf === 'all' ? 'active' : ''}`,
+      onclick: () => { this.cache.wordFilter = 'all'; this.patchWordPickerGrid(); },
+    }, '全部');
+    const filterBtnUncleared = el('button', {
+      type: 'button',
+      class: `segmented-tab ${wf === 'uncleared' ? 'active' : ''}`,
+      onclick: () => { this.cache.wordFilter = 'uncleared'; this.patchWordPickerGrid(); },
+    }, '未过关');
+    const filterBtnCleared = el('button', {
+      type: 'button',
+      class: `segmented-tab ${wf === 'cleared' ? 'active' : ''}`,
+      onclick: () => { this.cache.wordFilter = 'cleared'; this.patchWordPickerGrid(); },
+    }, '已过关');
+    const filterBtnSelected = el('button', {
+      type: 'button',
+      class: `segmented-tab ${wf === 'selected' ? 'active' : ''}`,
+      onclick: () => { this.cache.wordFilter = 'selected'; this.patchWordPickerGrid(); },
+    }, `已选 (${currentSelected.size})`);
+
+    const wordSearchInput = el('input', {
+      type: 'search',
+      class: 'text-input',
+      placeholder: '搜索法语单词、中文意思或分类…',
+      value: this.cache.wordSearch || '',
+      oninput: (e) => {
+        this.cache.wordSearch = e.target.value;
+        this.patchWordPickerGrid();
+      },
+    });
+
+    const pickerCard = el('section', {
+      class: 'card stack',
+      id: 'drill-word-picker',
+      'aria-label': `第 ${lid} 课词表与自选单词速背`,
+    },
+    el('div', { class: 'drill-picker-head' },
+      el('div', {},
+        el('div', { class: 'eyebrow' }, `第 ${lid} 课 · 自选单词速背`),
+        el('h2', { class: 'section-title', style: 'margin-top:2px;font-size:19px' },
+          `点选「${catMeta.name}」单词自定义速背`),
       ),
+      countLabel,
+    ),
+    el('div', { class: 'drill-picker-controls' },
+      el('div', { class: 'segmented-tabs', role: 'group', 'aria-label': '词表状态筛选' },
+        filterBtnAll,
+        filterBtnUncleared,
+        filterBtnCleared,
+        filterBtnSelected,
+      ),
+      wordSearchInput,
+      el('div', { class: 'drill-picker-actions' },
+        el('button', {
+          type: 'button',
+          class: 'btn btn-quiet btn-sm',
+          onclick: () => this.selectPickerBatch('uncleared'),
+        }, '全选未过关'),
+        el('button', {
+          type: 'button',
+          class: 'btn btn-quiet btn-sm',
+          onclick: () => this.selectPickerBatch('visible'),
+        }, '全选当前'),
+        el('button', {
+          type: 'button',
+          class: 'btn btn-quiet btn-sm',
+          onclick: () => this.selectPickerBatch('clear'),
+        }, '清空'),
+      ),
+    ),
+    trayNode,
+    pickerGrid,
     );
 
     const page = el('div', { class: 'page stack' },
@@ -666,10 +972,26 @@ export class DrillView {
       lessonSwitchCard,
       launchCard,
       deckSection,
+      pickerCard,
       rulesCard,
-      previewTable,
     );
+    this.pickerRefs = {
+      pickerCard,
+      grid: pickerGrid,
+      trayNode,
+      launchCustomBtn,
+      countLabel,
+      selectedTabBtn: filterBtnSelected,
+      filterBtns: {
+        all: filterBtnAll,
+        uncleared: filterBtnUncleared,
+        cleared: filterBtnCleared,
+        selected: filterBtnSelected,
+      },
+      wordBtnMap: new Map(),
+    };
     this.container.replaceChildren(page);
+    this.patchWordPickerGrid();
   }
 
   renderPreview() {
@@ -1020,6 +1342,16 @@ export class DrillView {
           type: 'button',
           onclick: (e) => this.startNewSession({ triggerBtn: e.currentTarget }),
         }, '继续背下一组 →'),
+        this.cache.isCustomBatch && Array.isArray(this.cache.lastCustomWordIds) && this.cache.lastCustomWordIds.length > 0
+          ? el('button', {
+            class: 'btn btn-quiet btn-lg',
+            type: 'button',
+            onclick: (e) => this.startNewSession({
+              wordIds: [...this.cache.lastCustomWordIds],
+              triggerBtn: e.currentTarget,
+            }),
+          }, `再刷这批自选词（${this.cache.lastCustomWordIds.length} 词）`)
+          : null,
         wrongWords.length > 0 ? el('button', {
           class: 'btn btn-quiet btn-lg',
           type: 'button',
