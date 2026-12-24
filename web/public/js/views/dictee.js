@@ -315,10 +315,10 @@ export class DicteeView {
 
   renderGeneratorCard(meta) {
     const topics = meta?.topics || [
-      { id: 'random', label: '全库综合随机', desc: '混合全库词汇随机出文' },
-      { id: 'shopping', label: '购物与穿搭', desc: '侧重 L9 与 L97 衣物颜色花纹' },
-      { id: 'food', label: '饮食与厨房', desc: '侧重 L98 食物厨具与 L4–L6' },
-      { id: 'daily', label: '日常社交与家庭', desc: '侧重 L1–L8 核心词汇' },
+      { id: 'random', label: '全库综合随机', desc: '混合第 1–11 课全部主课核心词汇随机出文' },
+      { id: 'shopping', label: '购物与穿搭', desc: '侧重第 9、10 课购物穿搭与外貌主课词' },
+      { id: 'food', label: '饮食与生活', desc: '侧重第 8 课与第 4–6 课餐饮生活主课词' },
+      { id: 'daily', label: '日常社交与居住', desc: '侧重第 1–7 课与第 11 课日常交流及居住主课词' },
     ];
     const lengths = meta?.lengths || [
       { id: 'short', label: '短篇（4 句）' },
@@ -331,10 +331,10 @@ export class DicteeView {
     return el('section', { class: 'card' },
       el('div', { class: 'row-between', style: 'gap:12px;flex-wrap:wrap;align-items:flex-start' },
         el('div', {},
-          el('div', { class: 'eyebrow' }, 'AI 听写工坊 · 全词表出文（≤ 5% 超纲）'),
+          el('div', { class: 'eyebrow' }, 'AI 听写工坊 · 仅主课词表出文（超纲 ≤ 3 词）'),
           el('h2', { style: 'font-size:20px;margin-top:4px' }, '生成三段式标准法语听写'),
           el('p', { class: 'muted tiny', style: 'margin-top:4px' },
-            '从 L1–L9 + L97 + L98 词库抽 25–40 词由 Gemini 4 / DeepSeek 编写短文；音频已合并为「①常速全文 → ②按法语意群清晰分段读两遍含标点 → ③常速全文」单文件。'),
+            '仅从主课（第 1–11 课）词库抽 25–40 词由 Gemini 4 / DeepSeek 编写短文；音频已合并为「①常速全文 → ②按法语意群清晰分段读两遍含标点 → ③常速全文」单文件。'),
         ),
         meta?.llm_mode === 'mock' ? el('span', { class: 'badge badge-l2' }, '模拟模式 (LLM_MOCK)') : null,
       ),

@@ -7,8 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  openDatabase, initializeContent, upsertSupplementaryNouns,
-  upsertLesson97Vocabulary, lockLesson98ForDrill,
+  openDatabase, initializeContent, applyCuratedSeed, dedupeMainLessonOverlapsWithL98,
+  upsertSupplementaryNouns, upsertLesson97Vocabulary, lockLesson98ForDrill,
 } from '../server/db.mjs';
 import { createContent, hydrateContentFromDb } from '../server/content.mjs';
 import { createServices } from '../server/services.mjs';
@@ -308,15 +308,40 @@ test('纯 JS MPEG 帧解析与三段式听写 MP3 无损拼接：帧边界严密
   }
 });
 
-test('全词表抽词与严格 ≤ 4 超纲词门禁：超纲 > 4 自动重试 1 次修正，仍超限则拦截', async () => {
+test('听写严格仅限主课词表与 ≤ 3 超纲门禁：超纲 > 3 自动重试，L98 补充名词全标超纲且补齐中文释义', async () => {
   let attempt = 0;
   let forceExceed = false;
+  let exactlyFourMode = false;
   const env = makeEnv({
     llmMock: false,
     fetchImpl: async (_url, init) => {
       attempt += 1;
       const body = JSON.parse(init.body);
       const userText = String(body.messages[1].content);
+      if (exactlyFourMode) {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              choices: [{
+                message: {
+                  content: JSON.stringify({
+                    title: '恰好四个超纲篇',
+                    sentences: [
+                      'Julie aime le milk-shake, le homard, le sirop et le cassis.',
+                      'Nous aimons la musique.',
+                    ],
+                    passage_zh: '朱莉喜欢奶昔、龙虾、糖浆和黑加仑。我们喜欢音乐。',
+                    out_of_scope_glossary: [],
+                  }),
+                },
+              }],
+              usage: { total_tokens: 90 },
+            };
+          },
+        };
+      }
       if (attempt === 1) {
         assert.ok(!userText.includes('上次超纲过多'));
         return {
@@ -329,8 +354,8 @@ test('全词表抽词与严格 ≤ 4 超纲词门禁：超纲 > 4 自动重试 1
                   content: JSON.stringify({
                     title: '超纲重试篇',
                     sentences: [
-                      'Aujourd hui, astronaute xylophone parapluie crocodile téléphone mangue.',
-                      'Nous aimons le pain.',
+                      "Aujourd'hui, astronaute xylophone parapluie crocodile téléphone mangue.",
+                      'Nous aimons la musique.',
                     ],
                     passage_zh: '测试超纲',
                     out_of_scope_glossary: [],
@@ -354,10 +379,10 @@ test('全词表抽词与严格 ≤ 4 超纲词门禁：超纲 > 4 自动重试 1
                   content: JSON.stringify({
                     title: '合规重构篇',
                     sentences: [
-                      'Il porte une chemise bleue et un pantalon noir.',
-                      'Nous prenons une tomate et du pain avec un xylophone.',
+                      'Pascal parle français avec son ami chinois.',
+                      'Nous aimons la musique, un homard et un xylophone.',
                     ],
-                    passage_zh: '他穿着蓝色衬衫和黑色长裤。我们带了一个番茄、面包和一架木琴。',
+                    passage_zh: '帕斯卡尔和他的中国朋友说法语。我们喜欢音乐、一只龙虾和一架木琴。',
                     out_of_scope_glossary: [{ word: 'xylophone', zh: '木琴' }],
                   }),
                 },
@@ -393,20 +418,63 @@ test('全词表抽词与严格 ≤ 4 超纲词门禁：超纲 > 4 自动重试 1
   });
 
   try {
-    const shoppingWords = env.dictee.sampleWordsForTopic('shopping', 32);
-    assert.equal(shoppingWords.length, 32);
+    assert.equal(MAX_OUT_OF_SCOPE_WORDS, 3);
+    const l98ExampleWords = ['milk-shake', 'mayonnaise', 'homard', 'sirop', 'bifteck', 'nappe', 'cassis'];
+
+    // 1. 即使第 98 课所有种子都在库内，听写抽词池与已知词表也绝不包含 L98 补充词
+    for (const topic of ['random', 'shopping', 'food', 'daily']) {
+      const sampled = env.dictee.sampleWordsForTopic(topic, 45);
+      assert.ok(sampled.length >= 25);
+      for (const forbidden of l98ExampleWords) {
+        assert.equal(
+          sampled.some((w) => String(w.lemma || '').toLowerCase() === forbidden),
+          false,
+          `${topic} 抽词不得混入第 98 课未学补充词 ${forbidden}`,
+        );
+      }
+    }
+
+    const dicteeLexicon = env.dictee.buildFullDicteeLexicon();
+    const checkMontaubanWords = env.content.checkFrench(
+      'Avec un milk-shake, de la mayonnaise, du homard, du sirop, un bifteck, une nappe et du cassis.',
+      dicteeLexicon,
+      { allowProper: true },
+    );
+    for (const w of l98ExampleWords) {
+      assert.ok(checkMontaubanWords.unknown.includes(w), `非主课词 ${w} 必须标为超纲词`);
+    }
+
+    // 2. 超纲 > 3 时自动重试一次；本地抓出的 L98 词 homard 自动补全中文释义，LLM 给出的 xylophone 保留木琴
     const created = await env.dictee.createSession({ topic: 'shopping', lengthPreset: 'short' });
-    assert.equal(attempt, 2, '超纲 > 4 个词应自动反馈重试一次');
+    assert.equal(attempt, 2, '超纲 > 3 个词应自动反馈重试一次');
     assert.ok(created.out_of_scope_count <= MAX_OUT_OF_SCOPE_WORDS);
     assert.equal(Array.isArray(created.out_of_scope), true, '提交前即应返回超纲词清单供听写前预习');
     assert.ok(created.out_of_scope.some((item) => item.word === 'xylophone' && item.zh === '木琴'));
+    assert.ok(created.out_of_scope.some((item) => item.word === 'homard' && item.zh.includes('龙虾')), '本地检出的超纲词应自动兜底补全中文释义');
     assert.equal(created.passage_fr, undefined, '未批改前严格隐藏原文');
+
+    // 3. 超过 3 个（恰好 4 个如 milk-shake/homard/sirop/cassis）经过重试仍 > 3 时严格 422 拦截
+    exactlyFourMode = true;
+    await assert.rejects(
+      () => env.dictee.createSession({ topic: 'food', lengthPreset: 'short' }),
+      (err) => err?.message === 'dictee_too_many_out_of_scope' && err?.status === 422,
+    );
+    exactlyFourMode = false;
 
     forceExceed = true;
     await assert.rejects(
       () => env.dictee.createSession({ topic: 'daily', lengthPreset: 'short' }),
       (err) => err?.message === 'dictee_too_many_out_of_scope' && err?.status === 422,
     );
+
+    // 4. 导入扩展主课词（L7–L11）后，第 10、11 课主课词进入听写词库，但第 98 课依然排除
+    const curatedSeed = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'curated_seed.json'), 'utf8'));
+    applyCuratedSeed(env.db, curatedSeed);
+    dedupeMainLessonOverlapsWithL98(env.db);
+    hydrateContentFromDb(env.content, env.db);
+    const l1011Lexicon = env.dictee.buildFullDicteeLexicon();
+    assert.equal(env.content.checkFrench('Un sourire agréable et un café.', l1011Lexicon, { allowProper: true }).unknown.length, 0);
+    assert.ok(env.content.checkFrench('Un homard et un sirop.', l1011Lexicon, { allowProper: true }).unknown.includes('homard'));
   } finally {
     env.close();
   }
@@ -529,8 +597,8 @@ test('Gemini 4 多模态请求载荷封装：image_url 数组正确送达 API �
                 message: {
                   content: JSON.stringify({
                     title: '测试多模态短文',
-                    sentences: ['Il porte une chemise.', 'Tu aimes le café ?'],
-                    passage_zh: '他穿着衬衫。你喜欢咖啡吗？',
+                    sentences: ['Il parle français.', 'Tu aimes le café ?'],
+                    passage_zh: '他说法语。你喜欢咖啡吗？',
                     out_of_scope_glossary: [],
                   }),
                 },
@@ -558,7 +626,7 @@ test('Gemini 4 多模态请求载荷封装：image_url 数组正确送达 API �
                     missing_extra: { count: 0, deduction: 0 },
                   },
                   sentences: [
-                    { index: 1, expected: 'Il porte une chemise.', actual: 'Il porte une chemise.', perfect: true, issues: [] },
+                    { index: 1, expected: 'Il parle français.', actual: 'Il parle français.', perfect: true, issues: [] },
                     {
                       index: 2,
                       expected: 'Tu aimes le café ?',

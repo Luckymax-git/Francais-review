@@ -1207,14 +1207,14 @@ ${candidateText || '（无）'}`,
     }
     if (mock) {
       const mockPool = [
-        ['Aujourd\'hui, Paul va au marché avec sa sœur.', '今天，保罗和姐姐一起去市场。'],
-        ['Il porte une chemise bleue et un pantalon noir.', '他穿着一件蓝色衬衫和一条黑色长裤。'],
-        ['Dans son sac, il cherche une tomate et deux pommes.', '在他的包里，他找一个番茄和两个苹果。'],
-        ['Mais le manteau est trop grand pour son frère.', '但是这件大衣对他弟弟来说太大了。'],
-        ['Nous prenons un café et du pain sur la table.', '我们在桌旁喝咖啡、吃面包。'],
-        ['Est-ce que tu aimes cette robe rouge en coton ?', '你喜欢这件红色的棉质连衣裙吗？'],
-        ['La cuisine est petite, mais la salade est très bonne.', '厨房很小，但是沙拉很好吃。'],
-        ['Le soir, ils rentrent à la maison ensemble.', '晚上，他们一起回家。'],
+        ["Aujourd'hui, Julie va en classe avec sa sœur.", '今天，朱莉和姐姐一起去上课。'],
+        ['Pascal parle français et anglais avec son ami chinois.', '帕斯卡尔和他的中国朋友说法语和英语。'],
+        ['Dans le parc, Sophie cherche une jolie fleur pour sa mère.', '在公园里，索菲娅为妈妈找一朵漂亮的花。'],
+        ['Mon frère adore le cinéma, la musique et le théâtre.', '我哥哥非常喜欢电影、音乐和戏剧。'],
+        ['Nous habitons rue Dumas avec un petit chat adorable.', '我们住在迪马街，养着一只可爱的小猫。'],
+        ['Est-ce que tu veux aller au magasin avec votre père ?', '你想和你爸爸一起去商店吗？'],
+        ['Pendant les vacances, ils font du vélo et du sport ensemble.', '假期里，他们一起骑自行车、做运动。'],
+        ["Le soir, je lis un document à l'université avant de dormir.", '晚上睡前，我在大学里阅读一份文件。'],
       ];
       const count = Math.max(2, Math.min(8, Number(sentenceCount) || 6));
       const picked = mockPool.slice(0, count);
@@ -1242,8 +1242,8 @@ ${candidateText || '（无）'}`,
       '只输出合法 JSON，禁止 Markdown 代码块或任何额外解释文字。',
       'JSON 结构：{"title":"中文短标题","sentences":["句1。","句2？"],"passage_zh":"完整自然中文翻译","out_of_scope_glossary":[{"word":"超纲词","zh":"中文释义"}]}。',
       `篇幅要求：恰好生成 ${sentenceCount} 个完整法语句子，难度适中，语意连贯、口语或日常书面自然，适合作为法语听写材料；标点仅使用逗号 ,、句号 .、问号 ?、感叹号 !、分号 ; 或冒号 :。`,
-      '词汇约束：尽量充分使用下方提供的《核心抽选词表》与基础功能词（冠词/介词/人称代词/être/avoir/aller 等）；允许极少量超纲词使文章自然，但整篇非专有名词的超纲词总数必须严格控制在 ≤ 4 个（约 ≤ 5%）！',
-      '如果有超纲词，必须在 out_of_scope_glossary 里列出该词原型与中文释义。',
+      '词汇约束：只能使用下方《核心抽选词表》中的主课词与最基础功能词（冠词/介词/人称代词/être/avoir/aller 等），不得引入任何未在下方词表出现过的第 98 课扩展生活名词；允许极少量超纲词使文章自然，但整篇非专有名词的超纲词总数必须严格控制在 ≤ 3 个！',
+      '如果有超纲词，必须在 out_of_scope_glossary 里列出该词在文中出现的词形与中文释义。',
     ].join('\n');
 
     const userParts = [
@@ -1252,7 +1252,7 @@ ${candidateText || '（无）'}`,
     ];
     if (Array.isArray(retryFeedback?.outOfScope) && retryFeedback.outOfScope.length) {
       userParts.push(
-        `【上次超纲过多，请重写修正】以下词超出学习者词表（共 ${retryFeedback.outOfScope.length} 个，超出最多 4 个限制）：${retryFeedback.outOfScope.join(', ')}。请把它们替换为抽选词表或最基础的 A1 词，确保超纲词严格 ≤ 4 个！`,
+        `【上次超纲过多，请重写修正】以下词超出主课词表（共 ${retryFeedback.outOfScope.length} 个，超出最多 3 个限制）：${retryFeedback.outOfScope.join(', ')}。请把它们替换为抽选词表或最基础的 A1 词，确保超纲词严格 ≤ 3 个！`,
       );
     }
     userParts.push('请输出 JSON。');
@@ -1275,6 +1275,22 @@ ${candidateText || '（无）'}`,
       model: response.model,
       tokens: response.tokens || 0,
     };
+  }
+
+  async function translateGlossaryWords({ words = [], passageFr = '', requestId, sessionId } = {}) {
+    const clean = (Array.isArray(words) ? words : []).map((w) => String(w || '').trim()).filter(Boolean).slice(0, 8);
+    if (!clean.length || !available() || mock) return [];
+    const response = await callChat({
+      system: '你是法汉词典助手。只输出合法 JSON：{"items":[{"word":"法语词","zh":"简明中文释义"}]}。',
+      user: `结合下面法语短文语境，为这几个超纲词给出准确简明的中文释义：${clean.join('、')}\n语境：${String(passageFr || '').slice(0, 600)}`,
+      requestId,
+      sessionId,
+      maxTokens: 320,
+      timeout: timeoutProfiles.interactive,
+      validate: (data) => (Array.isArray(data?.items) ? [] : ['items']),
+      kind: 'activity',
+    });
+    return Array.isArray(response?.data?.items) ? response.data.items : [];
   }
 
   const KEPT_DICTEE_PUNCT_RE = /[,?!;]|逗号|问号|感叹号|叹号|分号|virgule|interrogation|exclamation|point-virgule/i;
@@ -1902,6 +1918,7 @@ ${candidateText || '（无）'}`,
     enrichWords,
     generateConjugation,
     generateDicteePassage,
+    translateGlossaryWords,
     gradeDicteeSubmission,
     extractArticleFromImages,
     analyzeArticleChunk,

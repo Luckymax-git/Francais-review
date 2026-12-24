@@ -1,9 +1,9 @@
 /**
  * 文章听写（Dictée）服务：
- * - 从全词表（L1–L9 + L97 + L98）按主题抽词（25–40 词）
- * - 调用 Gemini 4 生成适中难度法语短文，严格校验超纲词 ≤ 4 个（约 ≤ 5%，超限自动重试 1 次）
+ * - 严格仅从主课词表（`lesson_id < 90`，即第 1–11 课及以上主课）抽词（25–40 词），不纳入第 97/98 课补充词
+ * - 调用 Gemini 4 / DeepSeek 生成适中难度法语短文，严格校验超纲词 ≤ 3 个（超限自动重试最多 2 次）
  * - 一次性合成并合并三段式单文件 MP3（提交前严格隐藏原文）
- * - 接收 1–3 张手写照或打字文本，Gemini 4 OCR 转写 + 百分制五维批改，持久化历史记录
+ * - 接收 1–3 张手写照或打字文本，AI OCR 转写 + 百分制五维批改，持久化历史记录
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -11,28 +11,27 @@ import path from 'node:path';
 import { tokenizeFrench } from './text.mjs';
 import { safeJsonArray, safeJsonObject, shuffle } from './utils.mjs';
 import { synthesizeDicteeAudio, DICTEE_AUDIO_CONFIG } from './dictee-audio.mjs';
-import { CLOTHING_DRILL_LESSON, SUPPLEMENTARY_NOUNS_LESSON } from './db.mjs';
 
 export const DICTEE_TOPICS = {
   random: {
     id: 'random',
     label: '全库综合随机',
-    desc: '混合第 1–9 课主课词汇与第 98 课分类词库（住所/家具/衣物/生活名词）随机出文',
+    desc: '混合第 1–11 课全部主课核心词汇随机出文（不含第 98 课扩展词）',
   },
   shopping: {
     id: 'shopping',
     label: '购物与穿搭',
-    desc: '侧重第 9 课与第 98 课衣物、颜色、花纹材质及购物表达',
+    desc: '侧重第 9、10 课购物穿搭与外貌主课词汇，辅以其他主课词',
   },
   food: {
     id: 'food',
-    label: '饮食与厨房',
-    desc: '侧重第 98 课蔬菜水果肉类厨具家电与第 4–6 课餐饮生活词',
+    label: '饮食与生活',
+    desc: '侧重第 8 课与第 4–6 课餐饮及日常生活主课词，辅以其他主课词',
   },
   daily: {
     id: 'daily',
-    label: '日常社交与家庭',
-    desc: '侧重第 1–8 课日常交流、家庭校园与第 98 课住所家居高频词',
+    label: '日常社交与居住',
+    desc: '侧重第 1–7 课与第 11 课日常交流、学校与居住环境主课高频词',
   },
 };
 
@@ -42,7 +41,48 @@ export const DICTEE_LENGTHS = {
   long: { id: 'long', label: '长篇（8 句）', sentenceCount: 8, sampleWords: 40 },
 };
 
-export const MAX_OUT_OF_SCOPE_WORDS = 4;
+export const MAX_OUT_OF_SCOPE_WORDS = 3;
+
+const COMMON_CONJUGATED_GLOSSARY = {
+  arrive: '到达，来临（arriver）',
+  arrivent: '到达，来临（arriver）',
+  arrivons: '到达，来临（arriver）',
+  arrivez: '到达，来临（arriver）',
+  écoute: '听（écouter）',
+  écoutes: '听（écouter）',
+  écoutons: '听（écouter）',
+  écoutez: '听（écouter）',
+  écoutent: '听（écouter）',
+  écouter: '听',
+  met: '放；穿（mettre）',
+  mets: '放；穿（mettre）',
+  mettons: '放；穿（mettre）',
+  mettez: '放；穿（mettre）',
+  mettent: '放；穿（mettre）',
+  mettre: '放；穿，戴',
+  ouvre: '打开（ouvrir）',
+  ouvres: '打开（ouvrir）',
+  ouvrons: '打开（ouvrir）',
+  ouvrez: '打开（ouvrir）',
+  ouvrent: '打开（ouvrir）',
+  ouvrir: '打开',
+  rentre: '回家，回来（rentrer）',
+  rentrons: '回家，回来（rentrer）',
+  rentrez: '回家，回来（rentrer）',
+  rentrent: '回家，回来（rentrer）',
+  rentrer: '回家，回来',
+  organiser: '组织，筹办',
+  organisons: '组织，筹办（organiser）',
+  organisez: '组织，筹办（organiser）',
+  partager: '共用，分享',
+  partage: '共用，分享（partager）',
+  poser: '放下，放置',
+  pose: '放下，放置（poser）',
+  peint: '画，绘制（peindre）',
+  peindre: '画，绘制',
+  revient: '回来，恢复（revenir）',
+  revenir: '回来，恢复',
+};
 
 const TOPIC_MAP = DICTEE_TOPICS;
 const LENGTH_MAP = DICTEE_LENGTHS;
@@ -72,41 +112,42 @@ export function createDicteeService({
     : synthesizeDicteeAudio;
 
   function buildFullDicteeLexicon() {
-    const base = content.buildLexicon({ maxLesson: 999 });
+    // 听写课内词表严格限定为主课（lesson_id < 90），绝不把第 97/98 课扩展词豁免为课内词
+    const base = content.buildLexicon({ maxLesson: 89 });
     const forms = new Set(base.forms);
     const phrases = [...base.phrases];
     const properTokens = new Set(base.properTokens);
 
-    // 1. 补充数据库 word_forms 与 verb_forms（覆盖 L99 补充动词等 DB 导入词形）
+    // 1. 仅从主课（lesson < 90 且未归档）补充数据库 word_forms 与 verb_forms
     try {
-      for (const r of db.prepare('SELECT form FROM word_forms').all()) {
-        addTokenizedForms(forms, r.form);
-      }
-      for (const r of db.prepare('SELECT form FROM verb_forms').all()) {
+      const wfRows = db.prepare(`
+        SELECT wf.form FROM word_forms wf
+        JOIN word_senses w ON w.id = wf.word_id
+        JOIN lessons l ON l.id = w.lesson_id
+        WHERE w.lesson_id >= 1 AND w.lesson_id < 90
+          AND w.deleted_at IS NULL AND COALESCE(w.draft, 0) = 0
+          AND l.archived_at IS NULL
+      `).all();
+      for (const r of wfRows) addTokenizedForms(forms, r.form);
+
+      const vRows = db.prepare(`
+        SELECT v.lemma, vf.form FROM verbs v
+        JOIN lessons l ON l.id = v.lesson
+        LEFT JOIN verb_forms vf ON vf.verb_id = v.id
+        WHERE v.lesson >= 1 AND v.lesson < 90
+          AND l.archived_at IS NULL
+      `).all();
+      for (const r of vRows) {
+        addTokenizedForms(forms, r.lemma);
         addTokenizedForms(forms, r.form);
       }
     } catch { /* ignore */ }
 
-    // 2. 补充第 98 课分类速背种子词形（衣物颜色 + 住所家具方位介词 + 生活名词）
-    for (const it of content?.lesson97Seed?.items || []) {
-      addTokenizedForms(forms, it.lemma);
-      addTokenizedForms(forms, it.feminine_form);
-      addTokenizedForms(forms, it.plural_form);
-      for (const acc of it.accepted || []) addTokenizedForms(forms, acc);
-    }
-    for (const it of content?.lesson98HousingSeed?.items || []) {
-      addTokenizedForms(forms, it.lemma);
-      addTokenizedForms(forms, it.answer_display);
-      for (const acc of it.accepted || []) addTokenizedForms(forms, acc);
-    }
-    for (const it of content?.supplementaryNounsSeed?.items || []) {
-      addTokenizedForms(forms, it.lemma);
-      addTokenizedForms(forms, it.plural_form);
-    }
-
-    // 3. 补充常见规则复数/阴性屈折（避免 pommes/tomates/bleues 等被误判为超纲词）
+    // 2. 补充主课（lesson_id < 90）常见规则复数/阴性屈折（避免常规配合被误判为超纲词）
     for (const w of content.words || []) {
-      if (w.kind === 'proper') continue;
+      const lid = Number(w.lesson_id);
+      if (!Number.isInteger(lid) || lid < 1 || lid >= 90) continue;
+      if (w.kind === 'proper' || w.draft) continue;
       addTokenizedForms(forms, w.lemma);
       addTokenizedForms(forms, w.feminine_form);
       addTokenizedForms(forms, w.plural_form);
@@ -126,7 +167,7 @@ export function createDicteeService({
       }
     }
 
-    // 常见基础缩写与数字表达，减少法语听写正常功能词误报
+    // 常见基础缩写与功能词，减少法语听写正常功能词误报
     for (const extra of ['aujourd', 'hui', "aujourd'hui", 'est-ce', 'parce', 'qu', 'quelqu', 'quelques', 'tout', 'tous', 'toute', 'toutes', 'très', 'beaucoup', 'ensemble']) {
       forms.add(extra);
     }
@@ -140,47 +181,31 @@ export function createDicteeService({
   }
 
   function buildCandidatePool(topicId) {
+    // 抽词池严格仅限主课词汇（1 <= lesson_id < 90），绝不抽入第 97/98 课扩展词
     const courseWords = (content.words || [])
-      .filter((w) => Number(w.lesson_id) >= 1 && Number(w.lesson_id) <= 9 && w.kind !== 'proper')
+      .filter((w) => {
+        const lid = Number(w.lesson_id);
+        return Number.isInteger(lid) && lid >= 1 && lid < 90 && w.kind !== 'proper' && !w.draft;
+      })
       .map((w) => ({ lemma: w.lemma, sense_zh: w.sense_zh || '', pos_raw: w.pos_raw || '', lesson_id: Number(w.lesson_id) }));
 
-    const l97Words = (content?.lesson97Seed?.items || []).map((it) => ({
-      lemma: it.answer_display || it.lemma,
-      sense_zh: it.sense_zh || '',
-      pos_raw: it.category || 'L98',
-      lesson_id: SUPPLEMENTARY_NOUNS_LESSON,
-    }));
-
-    const l98HousingWords = (content?.lesson98HousingSeed?.items || []).map((it) => ({
-      lemma: it.answer_display || it.lemma,
-      sense_zh: it.sense_zh || '',
-      pos_raw: it.pos_raw || it.category || 'L98',
-      lesson_id: SUPPLEMENTARY_NOUNS_LESSON,
-    }));
-
-    const l98Words = (content?.supplementaryNounsSeed?.items || []).map((it) => ({
-      lemma: it.lemma,
-      sense_zh: it.sense_zh || '',
-      pos_raw: it.pos_raw || 'n.',
-      lesson_id: SUPPLEMENTARY_NOUNS_LESSON,
-    }));
-
     if (topicId === 'shopping') {
-      const l9 = courseWords.filter((w) => w.lesson_id === 9);
-      const support = courseWords.filter((w) => w.lesson_id >= 1 && w.lesson_id <= 8);
-      return { primary: [...l9, ...l97Words], secondary: support };
+      const primary = courseWords.filter((w) => w.lesson_id === 9 || w.lesson_id === 10);
+      const secondary = courseWords.filter((w) => w.lesson_id !== 9 && w.lesson_id !== 10);
+      return { primary, secondary };
     }
     if (topicId === 'food') {
-      const l4to6 = courseWords.filter((w) => w.lesson_id >= 4 && w.lesson_id <= 6);
-      const support = courseWords.filter((w) => w.lesson_id <= 3 || w.lesson_id >= 7);
-      return { primary: [...l98Words, ...l4to6], secondary: support };
+      const primary = courseWords.filter((w) => w.lesson_id === 8 || (w.lesson_id >= 4 && w.lesson_id <= 6));
+      const secondary = courseWords.filter((w) => w.lesson_id !== 8 && (w.lesson_id < 4 || w.lesson_id > 6));
+      return { primary, secondary };
     }
     if (topicId === 'daily') {
-      const l1to8 = courseWords.filter((w) => w.lesson_id >= 1 && w.lesson_id <= 8);
-      return { primary: [...l1to8, ...l98HousingWords], secondary: [...l97Words.slice(0, 20), ...l98Words.slice(0, 20)] };
+      const primary = courseWords.filter((w) => (w.lesson_id >= 1 && w.lesson_id <= 7) || w.lesson_id === 11);
+      const secondary = courseWords.filter((w) => w.lesson_id >= 8 && w.lesson_id !== 11);
+      return { primary, secondary };
     }
-    // random：全库综合均匀混合
-    return { primary: [...courseWords, ...l97Words, ...l98HousingWords, ...l98Words], secondary: [] };
+    // random：全部主课均匀抽选
+    return { primary: courseWords, secondary: [] };
   }
 
   function sampleWordsForTopic(topicId, targetCount) {
@@ -304,7 +329,29 @@ export function createDicteeService({
     return resolved;
   }
 
-  function matchOutOfScopeGlossary(unknownTokens, glossaryList) {
+  function buildLocalGlossaryFallbackMap() {
+    const zhMap = new Map(Object.entries(COMMON_CONJUGATED_GLOSSARY));
+    const register = (fr, zh) => {
+      const cleanZh = String(zh || '').trim();
+      const cleanFr = String(fr || '').trim().toLowerCase();
+      if (!cleanFr || !cleanZh) return;
+      if (!zhMap.has(cleanFr)) zhMap.set(cleanFr, cleanZh);
+      for (const tok of tokenizeFrench(cleanFr)) {
+        if (tok && !zhMap.has(tok)) zhMap.set(tok, cleanZh);
+      }
+    };
+    for (const it of content?.supplementaryNounsSeed?.items || []) register(it.lemma, it.sense_zh);
+    for (const it of content?.lesson97Seed?.items || []) register(it.lemma, it.sense_zh);
+    for (const it of content?.lesson98HousingSeed?.items || []) register(it.lemma, it.sense_zh);
+    try {
+      for (const r of db.prepare('SELECT lemma, sense_zh FROM word_senses WHERE deleted_at IS NULL').all()) {
+        register(r.lemma, r.sense_zh);
+      }
+    } catch { /* ignore */ }
+    return zhMap;
+  }
+
+  async function matchOutOfScopeGlossary(unknownTokens, glossaryList, { passageFr = '', requestId } = {}) {
     const zhMap = new Map();
     for (const entry of Array.isArray(glossaryList) ? glossaryList : []) {
       const zh = String(entry?.zh || '').trim();
@@ -315,10 +362,32 @@ export function createDicteeService({
         if (tok && !zhMap.has(tok)) zhMap.set(tok, zh);
       }
     }
-    return unknownTokens.map((tok) => ({
-      word: tok,
-      zh: zhMap.get(String(tok).toLowerCase()) || '',
-    }));
+
+    const fallbackMap = buildLocalGlossaryFallbackMap();
+    const resolved = unknownTokens.map((tok) => {
+      const lower = String(tok || '').toLowerCase();
+      const zh = zhMap.get(lower) || fallbackMap.get(lower) || '';
+      return { word: tok, zh };
+    });
+
+    const missing = resolved.filter((item) => !item.zh).map((item) => item.word);
+    if (missing.length && llm?.mode?.() !== 'mock' && typeof llm?.translateGlossaryWords === 'function') {
+      const trRes = await llm.translateGlossaryWords({ words: missing, passageFr, requestId }).catch(() => null);
+      if (Array.isArray(trRes)) {
+        const trMap = new Map(
+          trRes
+            .map((it) => [String(it?.word || '').trim().toLowerCase(), String(it?.zh || '').trim()])
+            .filter(([w, z]) => w && z),
+        );
+        for (const item of resolved) {
+          if (!item.zh) {
+            item.zh = trMap.get(String(item.word || '').toLowerCase()) || '';
+          }
+        }
+      }
+    }
+
+    return resolved;
   }
 
   async function createSession({
@@ -335,7 +404,7 @@ export function createDicteeService({
     const targetWords = sampleWordsForTopic(topicMeta.id, lenMeta.sampleWords);
     const fullLexicon = buildFullDicteeLexicon();
 
-    // 1. 生成短文并验证超纲词 ≤ 4 个（超限自动重试 1 次）
+    // 1. 生成短文并验证超纲词 ≤ 3 个（超限自动重试最多 2 次）
     let genRes = await llm.generateDicteePassage({
       topic: topicMeta.id,
       topicLabel: topicMeta.label,
@@ -353,11 +422,11 @@ export function createDicteeService({
     let bestPassageFr = bestSentences.join(' ');
     let bestCheck = content.checkFrench(bestPassageFr, fullLexicon, { allowProper: true });
 
-    if (bestCheck.unknown.length > MAX_OUT_OF_SCOPE_WORDS && llm.mode() !== 'mock') {
+    for (let retryIdx = 0; retryIdx < 2 && bestCheck.unknown.length > MAX_OUT_OF_SCOPE_WORDS && llm.mode() !== 'mock'; retryIdx += 1) {
       logger?.warn('dictee.out_of_scope.retry', {
         module: 'dictee',
         requestId,
-        data: { count: bestCheck.unknown.length, unknown: bestCheck.unknown.slice(0, 12) },
+        data: { attempt: retryIdx + 1, count: bestCheck.unknown.length, unknown: bestCheck.unknown.slice(0, 12) },
       });
       const retryRes = await llm.generateDicteePassage({
         topic: topicMeta.id,
@@ -404,7 +473,11 @@ export function createDicteeService({
       logger,
     });
 
-    const outOfScopeList = matchOutOfScopeGlossary(bestCheck.unknown, bestData.out_of_scope_glossary);
+    const outOfScopeList = await matchOutOfScopeGlossary(
+      bestCheck.unknown,
+      bestData.out_of_scope_glossary,
+      { passageFr: bestPassageFr, requestId },
+    );
     const now = new Date().toISOString();
 
     db.prepare(`
