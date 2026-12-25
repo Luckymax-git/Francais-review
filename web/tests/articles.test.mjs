@@ -248,7 +248,7 @@ test('三关闯关状态机：生词全拼+回队、原句挖空、重点生句�
     assert.equal(afterDetail.quiz_runs.length, 3);
 
     // ---------------- 一键收录至对应课次（第 11 课）+ 自由文章回落第 98 课 + 超纲重评 ----------------
-    assert.equal(drill.catalog({ lessonId: 98 }).total, 426, '收录主课文章生词不得写入第 98 课');
+    assert.equal(drill.catalog({ lessonId: 98 }).total, 430, '收录主课文章生词不得写入第 98 课');
     // 在 base db 中第 11 课无初始扩展词，收录 av_16(peindre) 与 av_17(doué) 应直接进入第 11 课 word_senses
     const col1 = articles.collectVocabToDrill('seed-lesson-11', { vocabIds: ['av_16', 'av_17'] });
     assert.equal(col1.target_lesson_no, 11);
@@ -257,7 +257,7 @@ test('三关闯关状态机：生词全拼+回队、原句挖空、重点生句�
     assert.equal(col2.added_count, 0, '重复点击收录必须幂等去重');
     assert.equal(col2.total_collected, 2);
 
-    assert.equal(drill.catalog({ lessonId: 98 }).total, 426, '第 98 课应严格保持 426 词');
+    assert.equal(drill.catalog({ lessonId: 98 }).total, 430, '第 98 课应严格保持 430 词');
     const l11Rows = db.prepare(`SELECT lemma, content_origin FROM word_senses WHERE lesson_id = 11 AND deleted_at IS NULL`).all();
     assert.equal(l11Rows.length, 2);
     assert.ok(l11Rows.some((r) => r.lemma === 'peindre' && r.content_origin === 'article_collect'));
@@ -279,7 +279,7 @@ test('三关闯关状态机：生词全拼+回队、原句挖空、重点生句�
     });
     const colFree = articles.collectVocabToDrill(freeArt.id, { vocabIds: freeArt.analysis.vocab_list.map((v) => v.id) });
     assert.equal(colFree.target_lesson_no, 98);
-    assert.ok(drill.catalog({ lessonId: 98 }).total >= 427);
+    assert.ok(drill.catalog({ lessonId: 98 }).total >= 431);
 
     // 验证 exportAll / importAll 完整保留文章分析、闯关记录、主课收录生词与自由文章自定义词
     const dumped = exportAll(db);
@@ -307,7 +307,7 @@ test('导入完整扩展词库后重新评估第 11 课超纲词并入库第 11 
 
     const beforeEval = articles.reEvaluateArticle('seed-lesson-11');
     assert.equal(beforeEval.unknown_before, 31);
-    assert.equal(beforeEval.unknown_after, 14, '覆盖 L1-L11 + L98 并补齐句内词后，第 11 课精读共 14 个真实超纲词');
+    assert.equal(beforeEval.unknown_after, 12, '覆盖 L1-L11 + L98 并补齐句内词后，第 11 课精读共 12 个真实超纲词');
     const byId = new Map(beforeEval.analysis.vocab_list.map((v) => [v.id, v]));
 
     // 校验所有句子的全部 vocab 条目都能通过 vocab_id 在 vocab_list 中定位（保障右侧按钮 100% 渲染）
@@ -333,12 +333,12 @@ test('导入完整扩展词库后重新评估第 11 课超纲词并入库第 11 
     assert.equal(singleCollect.target_lesson_no, 11);
 
     const beforeL11Total = drill.catalog({ lessonId: 11 }).total;
-    assert.equal(beforeL11Total, 29);
+    assert.equal(beforeL11Total, 41);
     const collected = articles.collectVocabToDrill('seed-lesson-11');
     assert.equal(collected.target_lesson_no, 11);
-    assert.equal(collected.added_count, 13);
-    assert.equal(drill.catalog({ lessonId: 11 }).total, 42);
-    assert.equal(drill.catalog({ lessonId: 98 }).total, 426);
+    assert.equal(collected.added_count, 11);
+    assert.equal(drill.catalog({ lessonId: 11 }).total, 52);
+    assert.equal(drill.catalog({ lessonId: 98 }).total, 430);
     assert.equal(collected.article.unknown_vocab_count, 0, '全部超纲词收录入第 11 课后，超纲数为 0');
   });
 });

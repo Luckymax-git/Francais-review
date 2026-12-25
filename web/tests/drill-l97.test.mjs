@@ -329,7 +329,7 @@ test('中文 TTS 声线 zh_xiaoxiao 不回退法语 Piper，且 prefetch 严格�
   }
 });
 
-test('合并第 97/98 课为统一第 98 课：只保留 31 个小分类（共 426 词）并完整收录住所/家具/方位介词/厨卫新词', () => {
+test('合并第 97/98 课为统一第 98 课：只保留 31 个小分类（共 430 词）并完整收录住所/家具/方位介词/厨卫新词', () => {
   withTempEnv(({ db, content }) => {
     const drill = createDrillService({ db, content, rng: () => 0.25 });
 
@@ -339,7 +339,7 @@ test('合并第 97/98 课为统一第 98 课：只保留 31 个小分类（共 4
     assert.equal(catFrom97.lesson_id, 98);
     assert.equal(cat98.lesson_id, 98);
     assert.equal(cat98.lessons.length, 1);
-    assert.equal(cat98.total, 426); // 81 原97课 + 257 原98课 + 88 住所家具方位介词厨卫词汇
+    assert.equal(cat98.total, 430); // 81 原97课 + 257 原98课 + 92 住所家具方位介词厨卫词汇
     assert.equal(cat98.categories.length, 31);
 
     // 验证图片中所有新增分类及合入的家用电器数量均精确无误
@@ -347,14 +347,36 @@ test('合并第 97/98 课为统一第 98 课：只保留 31 个小分类（共 4
     assert.equal(catByName.get('住所类型'), 14);
     assert.equal(catByName.get('楼层'), 8);
     assert.equal(catByName.get('房间'), 10);
-    assert.equal(catByName.get('家具'), 12);
+    assert.equal(catByName.get('家具'), 14);
     assert.equal(catByName.get('家用电器'), 20); // 15 原补充家电 + 5 新增（cuisinière/machine à laver/télévision/lampe/chauffage）
-    assert.equal(catByName.get('物品和装饰'), 14);
+    assert.equal(catByName.get('物品和装饰'), 16);
     assert.equal(catByName.get('室内与室外'), 9);
     assert.equal(catByName.get('方位介词'), 16);
     assert.equal(catByName.get('衣物'), 27);
     assert.equal(catByName.get('颜色'), 35);
     assert.equal(catByName.get('花纹材质和尺寸感觉'), 19);
+
+    // 验证 98 课查漏补缺新增 4 词与 escalateur 变体均准确入库并判分严格
+    const l98ById = new Map(cat98.items.map((it) => [it.word_id, it]));
+    assert.equal(l98ById.get('l98-home-089')?.answer_display, 'une vitrine');
+    assert.equal(l98ById.get('l98-home-090')?.answer_display, 'un tiroir');
+    assert.equal(l98ById.get('l98-home-091')?.answer_display, 'une horloge');
+    assert.equal(l98ById.get('l98-home-092')?.answer_display, 'une montre');
+    const sess98New = drill.startSession({
+      lessonId: 98,
+      wordIds: ['l98-home-021', 'l98-home-089', 'l98-home-090', 'l98-home-091', 'l98-home-092'],
+    });
+    const sess98ById = new Map(sess98New.words.map((w) => [w.word_id, w]));
+    assert.equal(gradeDrillAnswer(sess98ById.get('l98-home-091'), "l'horloge").reason, 'elision_gender');
+    assert.equal(gradeDrillAnswer(sess98ById.get('l98-home-091'), 'une horloge').correct, true);
+    assert.equal(gradeDrillAnswer(sess98ById.get('l98-home-089'), 'une vitrine').correct, true);
+    assert.equal(gradeDrillAnswer(sess98ById.get('l98-home-090'), 'un tiroir').correct, true);
+    assert.equal(gradeDrillAnswer(sess98ById.get('l98-home-092'), 'une montre').correct, true);
+    const escItem = content.lesson98HousingSeed.items.find((it) => it.order === 21);
+    assert.equal(gradeDrillAnswer(escItem, 'un escalateur').correct, true);
+    const sessEsc = drill.startSession({ lessonId: 98, wordIds: ['l98-home-021'] });
+    const qEsc = drill.nextQuestion(sessEsc.session_id).question;
+    assert.equal(drill.submitAnswer(sessEsc.session_id, { questionId: qEsc.question_id, answer: 'un escalateur' }).correct, true);
 
     // 2. 第 98 课中原有 supp-n98-001 (tomate) 绝不能误匹配原 l97-001 (chemise) 同义词表
     const microItem = cat98.items.find((it) => it.category === '家用电器' && it.answer_display.includes('micro-ondes'));
@@ -436,11 +458,11 @@ test('合并第 97/98 课为统一第 98 课：只保留 31 个小分类（共 4
   });
 });
 
-test('un rez-de-chaussée 中文精简及全库 426 词无声调全拼判分校验', () => {
+test('un rez-de-chaussée 中文精简及全库 430 词无声调全拼判分校验', () => {
   withTempEnv(({ db, content }) => {
     const drill = createDrillService({ db, content, rng: () => 0.25 });
     const cat98 = drill.catalog({ lessonId: 98 });
-    assert.equal(cat98.items.length, 426);
+    assert.equal(cat98.items.length, 430);
 
     const homeById = new Map((content.lesson98HousingSeed?.items || []).map((it) => [
       `l98-home-${String(it.order).padStart(3, '0')}`,
@@ -595,7 +617,7 @@ test('主课第 1–11 课全转速背、导入第 10/11 课词库及摸底秒�
     assert.equal(countOf(8), 64);
     assert.equal(countOf(9), 44);
     assert.equal(countOf(10), 33);
-    assert.equal(countOf(11), 28);
+    assert.equal(countOf(11), 40);
     assert.equal(catCourse.available_lessons.some((l) => l.id === 98), true);
 
     const cat7 = drill.catalog({ lessonId: 7 });
@@ -608,11 +630,31 @@ test('主课第 1–11 课全转速背、导入第 10/11 课词库及摸底秒�
     assert.equal(cat10.items.some((it) => it.word_id === 'imp-l10-4'), false, '同义重复 imp-l10-4 rayures 应已移除');
     assert.equal(cat11.items.some((it) => it.word_id === 'imp-l11-2'), false, '同义重复 imp-l11-2 étage 应已移除');
     assert.equal(cat10.total, 33);
-    assert.equal(cat11.total, 28);
+    assert.equal(cat11.total, 40);
     assert.ok(cat10.categories.some((c) => c.name === '名词'));
     assert.ok(cat10.categories.some((c) => c.name === '动词'));
 
-    // 1b. 验证第 10、11 课 12 个动词全部加入动词变位且 6 人称完整可用
+    // 1a-bis. 验证第 11 课查漏补缺新增 12 词的词义与判分规则
+    const newL11Ids = [
+      'imp-l11-46', 'imp-l11-47', 'imp-l11-48', 'imp-l11-49', 'imp-l11-50', 'imp-l11-51',
+      'imp-l11-52', 'imp-l11-53', 'imp-l11-54', 'imp-l11-55', 'imp-l11-56', 'imp-l11-57',
+    ];
+    const l11ById = new Map(cat11.items.map((it) => [it.word_id, it]));
+    for (const wid of newL11Ids) {
+      assert.ok(l11ById.has(wid), `第 11 课应包含新增词条 ${wid}`);
+    }
+    const sess11New = drill.startSession({ lessonId: 11, wordIds: newL11Ids });
+    const sess11ById = new Map(sess11New.words.map((w) => [w.word_id, w]));
+    assert.equal(gradeDrillAnswer(sess11ById.get('imp-l11-46'), 'cadet, cadette').correct, true);
+    assert.equal(gradeDrillAnswer(sess11ById.get('imp-l11-47'), 'benjamin, benjamine').correct, true);
+    assert.equal(gradeDrillAnswer(sess11ById.get('imp-l11-50'), 'être orienté, être orientée').correct, true);
+    assert.equal(gradeDrillAnswer(sess11ById.get('imp-l11-51'), 'être bien orienté, être bien orientée').correct, true);
+    assert.equal(gradeDrillAnswer(sess11ById.get('imp-l11-55'), 'bruyant').reason, 'missing_pair');
+    assert.equal(gradeDrillAnswer(sess11ById.get('imp-l11-55'), 'bruyant, bruyante').correct, true);
+    assert.equal(gradeDrillAnswer(sess11ById.get('imp-l11-56'), 'aucun, aucune').correct, true);
+    assert.equal(gradeDrillAnswer(sess11ById.get('imp-l11-57'), "s'allonger").correct, true);
+
+    // 1b. 验证第 10、11 课全部动词（含新增 tirer / pleurer / s'allonger）加入动词变位且 6 人称完整可用
     const l10Verbs = conjugation.listVerbs({ status: 'all', q: '第10课' });
     const l11Verbs = conjugation.listVerbs({ status: 'all', q: '第11课' });
     const l10Lemmas = l10Verbs.map((v) => v.lemma).sort();
@@ -620,9 +662,20 @@ test('主课第 1–11 课全转速背、导入第 10/11 课词库及摸底秒�
       l10Lemmas,
       ['attendre', 'envoyer', 'filmer', 'inviter', 'laisser', 'marcher', 'oser', 'plaire', 'remercier', 'rougir', 'sourire'],
     );
-    assert.deepEqual(l11Verbs.map((v) => v.lemma), ['rire']);
+    assert.deepEqual(
+      l11Verbs.map((v) => v.lemma).sort(),
+      ['pleurer', 'rire', "s'allonger", 'tirer'],
+    );
     for (const v of [...l10Verbs, ...l11Verbs]) {
       assert.equal(v.complete, true, `${v.lemma} 变位应 6 人称完整`);
+    }
+    const sAllongerSess = conjugation.createSession({ verb_ids: ['imp-v-11-57'], mode: 'sequential' });
+    assert.equal(sAllongerSess.question_count, 6);
+    let qCur = sAllongerSess.first_question;
+    for (const exp of ["m'allonge", "t'allonges", "s'allonge", 'nous allongeons', 'vous allongez', "s'allongent"]) {
+      const res = conjugation.answerSession(sAllongerSess.session_id, { question_id: qCur.question_id, answer: exp });
+      assert.equal(res.correct, true, `s'allonger ${qCur.person} 变位 ${exp} 应判对`);
+      qCur = res.next_question;
     }
     const vSess = conjugation.createSession({ verb_ids: ['imp-v-10-33', 'imp-v-10-34', 'imp-v-11-38'], mode: 'sequential' });
     assert.equal(vSess.question_count, 18);
@@ -704,7 +757,7 @@ test('主课第 1–11 课全转速背、导入第 10/11 课词库及摸底秒�
     // 4. 验证第 10/11 课保留在摸底列表，且摸底秒答（outcome=fast）自动同步标记为速背已过关
     const boot = services.bootstrap();
     assert.ok(boot.triage_lessons.some((l) => l.id === 10 && l.unlearned === 33));
-    assert.ok(boot.triage_lessons.some((l) => l.id === 11 && l.unlearned === 28));
+    assert.ok(boot.triage_lessons.some((l) => l.id === 11 && l.unlearned === 40));
     const triageStart = services.startWords({
       requestId: 'req-t1',
       mode: 'triage',
