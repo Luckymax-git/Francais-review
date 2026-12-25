@@ -78,6 +78,7 @@ export class DicteeView {
     this.ctx = ctx;
     this.onBack = onBack;
     this.cache = ctx.cache.dictee ||= {
+      tab: 'in_course',
       topic: 'random',
       lengthPreset: 'medium',
       submissionType: 'photo',
@@ -169,6 +170,7 @@ export class DicteeView {
         voice,
       });
       this.revokeAudioBlob();
+      this.cache.tab = 'extra';
       this.cache.activeSession = data;
       this.cache.images = [];
       this.cache.typedText = '';
@@ -191,6 +193,7 @@ export class DicteeView {
     try {
       const { data } = await get(`/api/dictee/sessions/${encodeURIComponent(id)}`);
       this.revokeAudioBlob();
+      this.cache.tab = data?.category === 'in_course' ? 'in_course' : 'extra';
       this.cache.activeSession = data;
       this.cache.images = [];
       this.cache.typedText = data.typed_text || '';
@@ -202,6 +205,29 @@ export class DicteeView {
       toast(error?.message || '读取听写记录失败', { type: 'err' });
     } finally {
       this.busy = false;
+    }
+  }
+
+  async resetActiveSession(triggerBtn = null) {
+    const sess = this.cache.activeSession;
+    if (this.busy || !sess?.id) return;
+    this.busy = true;
+    setBusy(triggerBtn, true, '重置中…');
+    try {
+      const { data } = await post(`/api/dictee/sessions/${encodeURIComponent(sess.id)}/reset`, {});
+      this.revokeAudioBlob();
+      this.cache.activeSession = data;
+      this.cache.images = [];
+      this.cache.typedText = '';
+      this.cache.submissionType = 'photo';
+      toast('已重置为待作答状态，可重新盲听提交', { type: 'ok' });
+      await this.loadMeta({ silent: true });
+    } catch (error) {
+      toast(error?.message || '重置失败，请重试', { type: 'err' });
+    } finally {
+      this.busy = false;
+      if (triggerBtn?.isConnected) setBusy(triggerBtn, false);
+      if (this.mounted) this.render();
     }
   }
 
@@ -313,6 +339,112 @@ export class DicteeView {
       });
   }
 
+  switchOverviewTab(nextTab) {
+    const tab = nextTab === 'extra' ? 'extra' : 'in_course';
+    if (this.cache.tab === tab) return;
+    this.cache.tab = tab;
+    const strip = this.container?.querySelector('#dictee-overview-tabs');
+    const body = this.container?.querySelector('#dictee-overview-body');
+    if (strip && body) {
+      for (const btn of strip.querySelectorAll('[data-dictee-tab]')) {
+        const isActive = btn.dataset.dicteeTab === tab;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      }
+      body.replaceChildren(...this.renderOverviewTabNodes(this.cache.meta));
+      return;
+    }
+    this.render();
+  }
+
+  renderOverviewTabNodes(meta) {
+    if (this.cache.tab === 'extra') {
+      return [
+        this.renderGeneratorCard(meta),
+        this.renderHistoryCard(meta),
+      ];
+    }
+    return [this.renderInCourseCard(meta)];
+  }
+
+  renderTabBar(meta) {
+    const inCourseCount = (meta?.in_course_sessions || []).length;
+    const extraCount = (meta?.extra_sessions || meta?.sessions || []).length;
+    const activeTab = this.cache.tab === 'extra' ? 'extra' : 'in_course';
+
+    return el('div', { class: 'dictee-tab-bar', id: 'dictee-overview-tabs' },
+      el('div', { class: 'pill-strip', role: 'group', 'aria-label': '切换课内或课外听写' },
+        el('button', {
+          type: 'button',
+          class: `pill-btn ${activeTab === 'in_course' ? 'active' : ''}`,
+          'data-dictee-tab': 'in_course',
+          'aria-pressed': activeTab === 'in_course' ? 'true' : 'false',
+          onclick: () => this.switchOverviewTab('in_course'),
+        }, `课内听写（${inCourseCount} 篇）`),
+        el('button', {
+          type: 'button',
+          class: `pill-btn ${activeTab === 'extra' ? 'active' : ''}`,
+          'data-dictee-tab': 'extra',
+          'aria-pressed': activeTab === 'extra' ? 'true' : 'false',
+          onclick: () => this.switchOverviewTab('extra'),
+        }, `课外听写 · AI 生成（${extraCount} 篇）`),
+      ),
+    );
+  }
+
+  renderInCourseCard(meta) {
+    const list = meta?.in_course_sessions || [];
+    const gradedCount = list.filter((it) => it.status === 'graded').length;
+    const missingAudioCount = list.filter((it) => !it.audio_available).length;
+
+    return el('section', { class: 'card' },
+      el('div', { class: 'row-between', style: 'gap:12px;flex-wrap:wrap;align-items:flex-start' },
+        el('div', {},
+          el('div', { class: 'eyebrow' }, '课内配套听写 · 课堂原声录音（S7–S12）'),
+          el('h2', { style: 'font-size:20px;margin-top:4px' }, '课内听写练习目录'),
+          el('p', { class: 'muted tiny', style: 'margin-top:4px' },
+            '已导入 S7–S12 课内真人录音与标准课文；提交后与课外听写采用完全相同的 AI 拍照 OCR / 打字百分制五维批改。'),
+        ),
+        el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+          el('span', { class: 'badge badge-l1 mono' }, `共 ${list.length} 篇`),
+          el('span', { class: 'badge badge-ok mono' }, `已批改 ${gradedCount} 篇`),
+        ),
+      ),
+      missingAudioCount > 0 ? el('div', { class: 'toast-unlock', role: 'status', style: 'margin-top:12px' },
+        el('span', { html: icon('alert', 18) }),
+        el('span', {}, `当前有 ${missingAudioCount} 篇课内听写未在本机 Dictées 目录检测到对应 MP3 文件，请检查本地音频文件。`),
+      ) : null,
+      !list.length
+        ? el('p', { class: 'muted small', style: 'margin-top:14px' }, '暂无已导入的课内听写文章。')
+        : el('div', { class: 'dictee-course-list', style: 'margin-top:14px' },
+          ...list.map((item) => {
+            const isGraded = item.status === 'graded';
+            const lessonText = item.lesson_no ? `第 ${item.lesson_no} 课` : '课内';
+            const durationText = item.audio_duration_ms ? `约 ${formatAudioDuration(item.audio_duration_ms)}` : '原声录音';
+            return el('button', {
+              type: 'button',
+              class: `dictee-course-row ${isGraded ? 'is-graded' : ''}`,
+              onclick: () => this.openHistorySession(item.id),
+            },
+            el('div', { class: 'dictee-course-row-main' },
+              el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
+                el('span', { class: 'badge badge-l1' }, lessonText),
+                el('strong', { class: 'dictee-course-title', style: 'font-family:var(--fr)' }, item.title || '课内听写'),
+              ),
+              el('div', { class: 'tiny muted dictee-course-meta' },
+                `${item.sentence_count} 句 · ${durationText} · ${item.audio_available ? '真人原声就绪' : '缺少音频文件'}`),
+            ),
+            el('div', { class: 'dictee-course-row-side' },
+              isGraded
+                ? el('span', { class: 'badge badge-ok mono' }, `✓ ${item.score} 分`)
+                : el('span', { class: 'badge badge-l2' }, '待作答'),
+              el('span', { class: 'tiny muted' }, isGraded ? '查看 / 重练 →' : '开始听写 →'),
+            ));
+          }),
+        ),
+    );
+  }
+
   renderGeneratorCard(meta) {
     const topics = meta?.topics || [
       { id: 'random', label: '全库综合随机', desc: '混合第 1–11 课全部主课核心词汇随机出文' },
@@ -382,6 +514,7 @@ export class DicteeView {
 
   renderActiveSessionCard(session) {
     const isGraded = session.status === 'graded';
+    const isInCourse = session.category === 'in_course';
     const glossary = Array.isArray(session.out_of_scope) ? session.out_of_scope : [];
     const audioEl = el('audio', {
       controls: true,
@@ -394,19 +527,24 @@ export class DicteeView {
       el('div', { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;align-items:center' },
         el('div', {},
           el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' },
-            el('span', { class: 'badge badge-l1' }, session.topic_label || session.topic),
+            el('span', { class: 'badge badge-l1' }, isInCourse ? '课内听写' : '课外 AI 听写'),
+            el('span', { class: 'badge' }, session.topic_label || session.topic),
             el('span', { class: 'badge' }, `${session.sentence_count} 句`),
             el('span', { class: 'badge' }, `约 ${formatAudioDuration(session.audio_duration_ms)}`),
-            glossary.length
-              ? el('span', { class: 'badge badge-l2' }, `含 ${glossary.length} 个超纲词`)
-              : el('span', { class: 'badge badge-ok' }, '0 超纲词 · 全在词表内'),
+            !isInCourse
+              ? (glossary.length
+                ? el('span', { class: 'badge badge-l2' }, `含 ${glossary.length} 个超纲词`)
+                : el('span', { class: 'badge badge-ok' }, '0 超纲词 · 全在词表内'))
+              : el('span', { class: 'badge' }, '真人课堂录音'),
             isGraded ? el('span', { class: 'badge badge-ok' }, `已批改 · ${session.score} 分`) : el('span', { class: 'badge badge-l3' }, '盲听作答中（原文已隐藏）'),
           ),
           el('h2', { style: 'font-size:20px;margin-top:8px' }, session.title || '法语听写练习'),
         ),
       ),
       el('div', { class: 'dictee-structure-hint small muted', style: 'margin-top:8px' },
-        '音频结构：① 正常语速朗读全文 → ② 按法语意群/节奏组清晰分段朗读（每段两遍，含标点播报与书写停顿）→ ③ 正常语速重读全文。'),
+        isInCourse
+          ? '课内真人课堂录音：请全程盲听并在纸上或文本框作答；提交后采用与课外听写完全相同的 Gemini 4 / DeepSeek 百分制五维批改标准。'
+          : '音频结构：① 正常语速朗读全文 → ② 按法语意群/节奏组清晰分段朗读（每段两遍，含标点播报与书写停顿）→ ③ 正常语速重读全文。'),
       glossary.length ? el('div', {
         class: 'card-tight',
         style: 'margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--surface-2)',
@@ -417,7 +555,10 @@ export class DicteeView {
         ...glossary.map((g) => el('span', { class: 'badge', lang: 'fr' },
           g.zh ? `${g.word}（${g.zh}）` : g.word)),
       )) : null,
-      session.audio_url ? audioEl : el('p', { class: 'muted small' }, '本篇暂无可用音频'),
+      session.audio_url
+        ? audioEl
+        : el('p', { class: 'muted small', style: 'margin-top:10px' },
+          isInCourse ? '未在本机 Dictées 目录找到对应录音文件，请检查本地音频目录。' : '本篇暂无可用音频'),
     );
 
     if (isGraded) {
@@ -627,17 +768,17 @@ export class DicteeView {
   }
 
   renderHistoryCard(meta) {
-    const list = meta?.sessions || [];
+    const list = meta?.extra_sessions || meta?.sessions || [];
     return el('section', { class: 'card fluide-table-card' },
       el('div', { class: 'fluide-table-head' },
         el('div', {},
-          el('div', { class: 'eyebrow', style: 'margin-bottom:2px' }, `历史听写记录（最近 ${list.length} 篇）`),
-          el('span', { class: 'tiny muted' }, '点击任意行回看成绩对照或继续作答'),
+          el('div', { class: 'eyebrow', style: 'margin-bottom:2px' }, `课外历史听写记录（最近 ${list.length} 篇）`),
+          el('span', { class: 'tiny muted' }, '保留所有已生成的 AI 课外听写；点击任意行回看成绩对照或继续作答'),
         ),
       ),
       !list.length
         ? el('div', { style: 'padding:18px 20px' },
-          el('p', { class: 'muted small' }, '还没有听写记录，点击上方「生成新听写」开始第一篇吧！'))
+          el('p', { class: 'muted small' }, '还没有课外听写记录，点击上方「生成新听写」开始第一篇吧！'))
         : el('div', { class: 'table-wrap' },
           el('table', { class: 'fluide-table' },
             el('thead', {}, el('tr', {},
@@ -675,6 +816,7 @@ export class DicteeView {
     const active = this.cache.activeSession;
 
     if (active) {
+      const isInCourse = active.category === 'in_course';
       const sessionBar = el('div', { class: 'session-bar' },
         el('div', { class: 'session-bar-left' },
           el('button', {
@@ -682,10 +824,11 @@ export class DicteeView {
             class: 'btn btn-quiet btn-sm',
             onclick: () => {
               this.revokeAudioBlob();
+              this.cache.tab = isInCourse ? 'in_course' : 'extra';
               this.cache.activeSession = null;
               this.render();
             },
-          }, '← 听写工坊与历史'),
+          }, isInCourse ? '← 返回课内听写' : '← 返回课外听写'),
           el('span', { class: 'session-bar-title' }, active.title || '法语听写练习'),
         ),
         el('div', { class: 'session-bar-right' },
@@ -693,6 +836,14 @@ export class DicteeView {
           active.status === 'graded'
             ? el('span', { class: 'badge badge-ok mono' }, `✓ ${active.score} 分`)
             : el('span', { class: 'badge badge-l3' }, '盲听作答中'),
+          active.status === 'graded'
+            ? el('button', {
+              type: 'button',
+              class: 'btn btn-quiet btn-sm',
+              disabled: this.busy,
+              onclick: (e) => this.resetActiveSession(e.currentTarget),
+            }, '重新盲听作答')
+            : null,
         ),
       );
       const nodes = [
@@ -708,10 +859,10 @@ export class DicteeView {
       pageHead({
         eyebrow: '活动 · 文章听写',
         title: '文章听写（Dictée）',
-        sub: '全词表出文（≤5% 超纲）→ 三段式单音频 → 手写拍照 Gemini 4 批改',
+        sub: '课内真人听写 + 课外 AI 听写 → 统一手写拍照 / 打字 AI 百分制批改',
       }),
-      this.renderGeneratorCard(meta),
-      this.renderHistoryCard(meta),
+      this.renderTabBar(meta),
+      el('div', { class: 'stack', id: 'dictee-overview-body' }, ...this.renderOverviewTabNodes(meta)),
     ].filter(Boolean);
 
     this.container.replaceChildren(el('div', { class: 'page stack' }, ...nodes));

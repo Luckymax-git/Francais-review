@@ -1203,6 +1203,17 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 25,
+    // 文章听写（Dictée）区分课内与课外：既有 AI 听写默认归为 extra，新增课内课次与排序字段。
+    sql: `
+      ALTER TABLE dictee_sessions ADD COLUMN category TEXT NOT NULL DEFAULT 'extra';
+      ALTER TABLE dictee_sessions ADD COLUMN lesson_no INTEGER;
+      ALTER TABLE dictee_sessions ADD COLUMN course_order INTEGER;
+      CREATE INDEX IF NOT EXISTS idx_dictee_sessions_category
+        ON dictee_sessions(category, course_order, created_at DESC);
+    `,
+  },
 ];
 
 export const XV1_KNOWN_INTRODUCED_AT = '2026-01-01T00:00:00.000Z';

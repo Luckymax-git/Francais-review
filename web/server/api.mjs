@@ -908,7 +908,8 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
     if (method === 'GET' && pathname === '/api/dictee/sessions') {
       if (!dictee) throw Object.assign(new Error('dictee_unavailable'), { status: 503 });
       const limit = Number(url.searchParams.get('limit')) || 20;
-      sendJson(res, 200, dictee.listSessions({ limit }));
+      const category = url.searchParams.get('category') || null;
+      sendJson(res, 200, dictee.listSessions({ limit, category }));
       return true;
     }
     if (method === 'POST' && pathname === '/api/dictee/sessions') {
@@ -989,6 +990,13 @@ export function createRouter({ services, admin, content, db, logger, llm, tts = 
         requestId,
       });
       sendJson(res, 200, graded);
+      return true;
+    }
+    const dicteeResetMatch = pathname.match(/^\/api\/dictee\/sessions\/([^/]+)\/reset$/);
+    if (dicteeResetMatch && method === 'POST') {
+      if (!learnerWriteAllowed(req)) throw Object.assign(new Error('forbidden'), { status: 403 });
+      if (!dictee) throw Object.assign(new Error('dictee_unavailable'), { status: 503 });
+      sendJson(res, 200, dictee.resetSession(decodeURIComponent(dicteeResetMatch[1])));
       return true;
     }
     const dicteeDetailMatch = pathname.match(/^\/api\/dictee\/sessions\/([^/]+)$/);

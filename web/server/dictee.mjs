@@ -104,12 +104,139 @@ export function createDicteeService({
   tts,
   logger = null,
   dataDir,
+  courseAudioDirs = null,
   rng = Math.random,
   synthesizeAudioImpl = null,
 } = {}) {
   const synthAudio = typeof synthesizeAudioImpl === 'function'
     ? synthesizeAudioImpl
     : synthesizeDicteeAudio;
+
+  function resolveCandidateCourseAudioDirs() {
+    if (Array.isArray(courseAudioDirs)) {
+      return courseAudioDirs.filter(Boolean).map((d) => path.resolve(String(d)));
+    }
+    const candidates = [];
+    if (dataDir) {
+      candidates.push(path.resolve(dataDir, 'dictee_course_audio'));
+    }
+    const roots = new Set();
+    if (dataDir) roots.add(path.resolve(dataDir, '..', '..'));
+    roots.add(process.cwd());
+    for (const root of roots) {
+      if (!fs.existsSync(root)) continue;
+      try {
+        for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+          if (!entry.isDirectory()) continue;
+          if (entry.name.normalize('NFC').toLowerCase() === 'dictées') {
+            candidates.push(path.resolve(root, entry.name));
+          }
+        }
+      } catch { /* ignore */ }
+    }
+    return [...new Set(candidates)];
+  }
+
+  function resolveCourseAudioFile(filename) {
+    const cleanName = path.basename(String(filename || '').trim());
+    if (!cleanName || cleanName === '.' || cleanName === '..') return null;
+    const targetLower = cleanName.normalize('NFC').toLowerCase();
+    for (const dir of resolveCandidateCourseAudioDirs()) {
+      if (!fs.existsSync(dir)) continue;
+      try {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          if (!entry.isFile()) continue;
+          if (entry.name.normalize('NFC').toLowerCase() === targetLower) {
+            const resolved = path.resolve(dir, entry.name);
+            if (resolved.startsWith(dir + path.sep)) return resolved;
+          }
+        }
+      } catch { /* ignore */ }
+    }
+    return null;
+  }
+
+  function hasAudioFile(audioFile) {
+    const raw = String(audioFile || '').trim();
+    if (!raw) return false;
+    if (raw.startsWith('course:')) {
+      return Boolean(resolveCourseAudioFile(raw.slice('course:'.length)));
+    }
+    const dicteeDir = path.resolve(dataDir, 'audio_cache', 'dictee');
+    const resolved = path.resolve(dicteeDir, path.basename(raw));
+    return resolved.startsWith(dicteeDir + path.sep) && fs.existsSync(resolved);
+  }
+
+  function ensureInCourseSeeded() {
+    const items = Array.isArray(content?.dicteeCourseSeed?.items)
+      ? content.dicteeCourseSeed.items
+      : [];
+    if (!items.length) return { seeded: 0, updated: 0 };
+
+    const insertStmt = db.prepare(`
+      INSERT OR IGNORE INTO dictee_sessions (
+        id, category, lesson_no, course_order, topic, length_preset, title,
+        passage_fr, passage_zh, sentences_json, target_words_json, out_of_scope_json,
+        audio_file, audio_duration_ms, voice, status, created_at
+      ) VALUES (?, 'in_course', ?, ?, 'in_course', 'course', ?, ?, ?, ?, '[]', '[]', ?, ?, 'teacher', 'ready', ?)
+    `);
+    const updateMetaStmt = db.prepare(`
+      UPDATE dictee_sessions
+      SET category = 'in_course',
+          lesson_no = ?,
+          course_order = ?,
+          topic = 'in_course',
+          length_preset = 'course',
+          title = ?,
+          passage_fr = ?,
+          passage_zh = ?,
+          sentences_json = ?,
+          audio_file = ?,
+          audio_duration_ms = CASE WHEN ? > 0 THEN ? ELSE audio_duration_ms END
+      WHERE id = ? AND category = 'in_course'
+    `);
+
+    let seeded = 0;
+    let updated = 0;
+    const now = new Date().toISOString();
+    for (let idx = 0; idx < items.length; idx += 1) {
+      const it = items[idx];
+      const id = sanitizeSessionId(it?.id);
+      const passageFr = String(it?.passage_fr || '').trim();
+      const sentences = Array.isArray(it?.sentences)
+        ? it.sentences.map((s) => String(s || '').trim()).filter(Boolean)
+        : [];
+      if (!id || !passageFr || !sentences.length) continue;
+
+      const lessonNo = Number(it.lesson_no) || null;
+      const courseOrder = Number(it.course_order) || (idx + 1);
+      const title = String(it.title || `第 ${lessonNo || courseOrder} 课听写`).trim();
+      const passageZh = String(it.passage_zh || '').trim();
+      const sentencesJson = JSON.stringify(sentences);
+      const audioFile = it.audio_filename ? `course:${path.basename(String(it.audio_filename).trim())}` : '';
+      const durationMs = Math.max(0, Number(it.audio_duration_ms) || 0);
+
+      const ins = insertStmt.run(
+        id, lessonNo, courseOrder, title,
+        passageFr, passageZh, sentencesJson,
+        audioFile, durationMs, now,
+      );
+      if (ins.changes > 0) {
+        seeded += 1;
+      } else {
+        const upd = updateMetaStmt.run(
+          lessonNo, courseOrder, title,
+          passageFr, passageZh, sentencesJson,
+          audioFile, durationMs, durationMs,
+          id,
+        );
+        if (upd.changes > 0) updated += 1;
+      }
+    }
+    return { seeded, updated };
+  }
+
+  ensureInCourseSeeded();
 
   function buildFullDicteeLexicon() {
     // 听写课内词表严格限定为主课（lesson_id < 90），绝不把第 97/98 课扩展词豁免为课内词
@@ -232,20 +359,30 @@ export function createDicteeService({
   function formatSessionRow(row) {
     if (!row) return null;
     const isGraded = row.status === 'graded';
+    const category = row.category === 'in_course' ? 'in_course' : 'extra';
+    const lessonNo = row.lesson_no !== null && row.lesson_no !== undefined ? Number(row.lesson_no) : null;
+    const courseOrder = row.course_order !== null && row.course_order !== undefined ? Number(row.course_order) : null;
     const sentences = safeJsonArray(row.sentences_json);
     const outOfScope = safeJsonArray(row.out_of_scope_json);
     const targetWords = safeJsonArray(row.target_words_json);
     const grade = safeJsonObject(row.grade_json);
+    const audioAvailable = hasAudioFile(row.audio_file);
 
     const base = {
       id: row.id,
+      category,
+      lesson_no: lessonNo,
+      course_order: courseOrder,
       topic: row.topic,
-      topic_label: TOPIC_MAP[row.topic]?.label || row.topic,
+      topic_label: category === 'in_course'
+        ? (lessonNo ? `第 ${lessonNo} 课 · 课内听写` : '课内听写')
+        : (TOPIC_MAP[row.topic]?.label || row.topic),
       length_preset: row.length_preset,
-      length_label: LENGTH_MAP[row.length_preset]?.label || row.length_preset,
+      length_label: category === 'in_course' ? '课堂原声听写' : (LENGTH_MAP[row.length_preset]?.label || row.length_preset),
       title: row.title || '法语听写练习',
       sentence_count: sentences.length,
-      audio_url: row.audio_file ? `/api/dictee/sessions/${encodeURIComponent(row.id)}/audio` : null,
+      audio_available: audioAvailable,
+      audio_url: row.audio_file && audioAvailable ? `/api/dictee/sessions/${encodeURIComponent(row.id)}/audio` : null,
       audio_duration_ms: Number(row.audio_duration_ms) || 0,
       voice: row.voice || 'denise',
       status: row.status,
@@ -274,15 +411,55 @@ export function createDicteeService({
     };
   }
 
-  function listSessions({ limit = 20 } = {}) {
+  function mapSummaryRow(r) {
+    const category = r.category === 'in_course' ? 'in_course' : 'extra';
+    const lessonNo = r.lesson_no !== null && r.lesson_no !== undefined ? Number(r.lesson_no) : null;
+    const courseOrder = r.course_order !== null && r.course_order !== undefined ? Number(r.course_order) : null;
+    return {
+      id: r.id,
+      category,
+      lesson_no: lessonNo,
+      course_order: courseOrder,
+      topic: r.topic,
+      topic_label: category === 'in_course'
+        ? (lessonNo ? `第 ${lessonNo} 课 · 课内听写` : '课内听写')
+        : (TOPIC_MAP[r.topic]?.label || r.topic),
+      length_preset: r.length_preset,
+      title: r.title || '法语听写练习',
+      status: r.status,
+      score: r.score !== null && r.score !== undefined ? Number(r.score) : null,
+      sentence_count: safeJsonArray(r.sentences_json).length,
+      out_of_scope_count: safeJsonArray(r.out_of_scope_json).length,
+      audio_available: hasAudioFile(r.audio_file),
+      audio_duration_ms: Number(r.audio_duration_ms) || 0,
+      created_at: r.created_at,
+      graded_at: r.graded_at || null,
+    };
+  }
+
+  function listSessions({ limit = 20, category = null } = {}) {
     const lim = Math.max(1, Math.min(50, Number(limit) || 20));
-    const rows = db.prepare(`
-      SELECT id, topic, length_preset, title, status, score, audio_duration_ms,
-             out_of_scope_json, sentences_json, created_at, graded_at
+    const inCourseRows = db.prepare(`
+      SELECT id, category, lesson_no, course_order, topic, length_preset, title, status, score,
+             audio_file, audio_duration_ms, out_of_scope_json, sentences_json, created_at, graded_at
       FROM dictee_sessions
+      WHERE category = 'in_course'
+      ORDER BY COALESCE(course_order, 999) ASC, lesson_no ASC, id ASC
+    `).all();
+    const extraRows = db.prepare(`
+      SELECT id, category, lesson_no, course_order, topic, length_preset, title, status, score,
+             audio_file, audio_duration_ms, out_of_scope_json, sentences_json, created_at, graded_at
+      FROM dictee_sessions
+      WHERE COALESCE(category, 'extra') != 'in_course'
       ORDER BY created_at DESC
       LIMIT ?
     `).all(lim);
+
+    const inCourseSessions = inCourseRows.map(mapSummaryRow);
+    const extraSessions = extraRows.map(mapSummaryRow);
+    const sessions = category === 'in_course'
+      ? inCourseSessions
+      : (category === 'all' ? [...inCourseSessions, ...extraSessions] : extraSessions);
 
     return {
       topics: Object.values(DICTEE_TOPICS),
@@ -291,20 +468,9 @@ export function createDicteeService({
       vision_available: Boolean(llm?.visionAvailable?.() ?? llm?.available?.()),
       llm_mode: llm?.mode?.() || 'off',
       llm_provider: llm?.activeProvider?.() || 'gemini',
-      sessions: rows.map((r) => ({
-        id: r.id,
-        topic: r.topic,
-        topic_label: TOPIC_MAP[r.topic]?.label || r.topic,
-        length_preset: r.length_preset,
-        title: r.title || '法语听写练习',
-        status: r.status,
-        score: r.score !== null && r.score !== undefined ? Number(r.score) : null,
-        sentence_count: safeJsonArray(r.sentences_json).length,
-        out_of_scope_count: safeJsonArray(r.out_of_scope_json).length,
-        audio_duration_ms: Number(r.audio_duration_ms) || 0,
-        created_at: r.created_at,
-        graded_at: r.graded_at || null,
-      })),
+      in_course_sessions: inCourseSessions,
+      extra_sessions: extraSessions,
+      sessions,
     };
   }
 
@@ -321,6 +487,13 @@ export function createDicteeService({
     if (!cleanId) throw Object.assign(new Error('dictee_not_found'), { status: 404 });
     const row = db.prepare('SELECT id, audio_file FROM dictee_sessions WHERE id = ?').get(cleanId);
     if (!row || !row.audio_file) throw Object.assign(new Error('dictee_audio_not_found'), { status: 404 });
+    if (String(row.audio_file).startsWith('course:')) {
+      const coursePath = resolveCourseAudioFile(String(row.audio_file).slice('course:'.length));
+      if (!coursePath || !fs.existsSync(coursePath)) {
+        throw Object.assign(new Error('dictee_audio_not_found'), { status: 404 });
+      }
+      return coursePath;
+    }
     const dicteeDir = path.resolve(dataDir, 'audio_cache', 'dictee');
     const resolved = path.resolve(dicteeDir, path.basename(row.audio_file));
     if (!resolved.startsWith(dicteeDir + path.sep) || !fs.existsSync(resolved)) {
@@ -482,10 +655,10 @@ export function createDicteeService({
 
     db.prepare(`
       INSERT INTO dictee_sessions (
-        id, topic, length_preset, title, passage_fr, passage_zh,
+        id, category, topic, length_preset, title, passage_fr, passage_zh,
         sentences_json, target_words_json, out_of_scope_json,
         audio_file, audio_duration_ms, voice, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?)
+      ) VALUES (?, 'extra', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?)
     `).run(
       sessionId,
       topicMeta.id,
@@ -596,15 +769,43 @@ export function createDicteeService({
     return getSession(cleanId);
   }
 
+  function resetSession(id) {
+    const cleanId = sanitizeSessionId(id);
+    if (!cleanId) throw Object.assign(new Error('dictee_not_found'), { status: 404 });
+    const row = db.prepare('SELECT id FROM dictee_sessions WHERE id = ?').get(cleanId);
+    if (!row) throw Object.assign(new Error('dictee_not_found'), { status: 404 });
+
+    db.prepare(`
+      UPDATE dictee_sessions
+      SET status = 'ready',
+          submission_type = NULL,
+          typed_text = NULL,
+          recognized_text = NULL,
+          score = NULL,
+          grade_json = NULL,
+          graded_at = NULL
+      WHERE id = ?
+    `).run(cleanId);
+
+    logger?.info('dictee.session.reset', {
+      module: 'dictee',
+      data: { session_id: cleanId },
+    });
+
+    return getSession(cleanId);
+  }
+
   return {
     topics: () => Object.values(DICTEE_TOPICS),
     lengths: () => Object.values(DICTEE_LENGTHS),
     buildFullDicteeLexicon,
     sampleWordsForTopic,
+    ensureInCourseSeeded,
     listSessions,
     getSession,
     getAudioPath,
     createSession,
     submitAnswer,
+    resetSession,
   };
 }

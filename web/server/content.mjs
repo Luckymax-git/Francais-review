@@ -75,6 +75,8 @@ export function createContent(dataDir) {
   const lesson98HousingSeed = fs.existsSync(l98HousingPath) ? readJson(l98HousingPath) : { items: [] };
   const articleSeedPath = path.join(dataDir, 'article_reading_seed.json');
   const articleReadingSeed = fs.existsSync(articleSeedPath) ? readJson(articleSeedPath) : { articles: [] };
+  const dicteeCourseSeedPath = path.join(dataDir, 'dictee_course_seed.json');
+  const dicteeCourseSeed = fs.existsSync(dicteeCourseSeedPath) ? readJson(dicteeCourseSeedPath) : { items: [] };
 
   const wordById = new Map(words.map((w) => [w.id, w]));
   const wordByLemma = new Map();
@@ -290,6 +292,7 @@ export function createContent(dataDir) {
     lesson97Seed,
     lesson98HousingSeed,
     articleReadingSeed,
+    dicteeCourseSeed,
     wordsForLesson,
     lessonWords,
     buildLexicon,

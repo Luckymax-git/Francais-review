@@ -47,7 +47,7 @@ function makeFakeEdgeMp3(frameCount = 4, tagByte = 0x11) {
   return Buffer.concat([id3, ...frames]);
 }
 
-function makeEnv({ llmMock = true, fetchImpl = null, envExtra = {} } = {}) {
+function makeEnv({ llmMock = true, fetchImpl = null, envExtra = {}, courseAudioDirs = null } = {}) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fr-dictee-test-'));
   const dbPath = path.join(tmpDir, 'test.db');
   const content = createContent(DATA_DIR);
@@ -79,7 +79,10 @@ function makeEnv({ llmMock = true, fetchImpl = null, envExtra = {} } = {}) {
     },
   });
 
-  const dictee = createDicteeService({ db, content, llm, tts, logger, dataDir: tmpDir });
+  const dictee = createDicteeService({
+    db, content, llm, tts, logger, dataDir: tmpDir,
+    ...(courseAudioDirs !== null ? { courseAudioDirs } : {}),
+  });
   const services = createServices({ db, content, logger, llm, tts });
   const admin = createAdminService({ db, content, services, logger, llm });
   const router = createRouter({
@@ -772,5 +775,106 @@ test('听写批改只判定逗号/问号/感叹号/分号，自动过滤手写�
     assert.equal(res.data.score, 88);
   } finally {
     env.close();
+  }
+});
+
+test('课内与课外分栏、7 篇课内种子自动导入、NFD/NFC 音频 Range 读取及统一批改/重置闭环', async () => {
+  const courseAudioDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fr-dictee-course-audio-'));
+  // 模拟 Windows 目录下的 NFD 命名音频（e + \u0301）
+  const nfdAudioPath = path.join(courseAudioDir, 'S9-dicte\u0301e.mp3');
+  const fakeCourseMp3 = makeFakeEdgeMp3(6, 0x55);
+  fs.writeFileSync(nfdAudioPath, fakeCourseMp3);
+
+  const env = makeEnv({ llmMock: true, courseAudioDirs: [courseAudioDir] });
+  try {
+    // 插入一条旧版不显式指定 category 的记录，应默认归入 extra_sessions
+    env.db.prepare(`
+      INSERT INTO dictee_sessions (
+        id, topic, length_preset, title, passage_fr, passage_zh,
+        sentences_json, target_words_json, out_of_scope_json,
+        audio_file, audio_duration_ms, voice, status, created_at
+      ) VALUES ('legacy-extra-1', 'random', 'short', '旧版课外 AI 听写', 'Salut Paul.', '你好保罗。',
+        '["Salut Paul."]', '[]', '[]', '', 1200, 'denise', 'ready', '2026-01-01T00:00:00.000Z')
+    `).run();
+
+    const listRes = await invokeRouter(env.router, { method: 'GET', url: '/api/dictee/sessions' });
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.json.in_course_sessions.length, 7);
+    assert.deepEqual(
+      listRes.json.in_course_sessions.map((s) => s.id),
+      ['course-s7', 'course-s8', 'course-s9', 'course-s10', 'course-s11-1', 'course-s11-2', 'course-s12'],
+    );
+    assert.deepEqual(
+      listRes.json.in_course_sessions.map((s) => s.lesson_no),
+      [7, 8, 9, 10, 11, 11, 12],
+    );
+
+    // 已有旧记录自动归入 extra_sessions，并与默认 sessions 一致
+    assert.equal(listRes.json.extra_sessions.length, 1);
+    assert.equal(listRes.json.extra_sessions[0].id, 'legacy-extra-1');
+    assert.equal(listRes.json.extra_sessions[0].category, 'extra');
+    assert.equal(listRes.json.sessions.length, 1);
+
+    const s9Meta = listRes.json.in_course_sessions.find((s) => s.id === 'course-s9');
+    assert.equal(s9Meta.category, 'in_course');
+    assert.equal(s9Meta.audio_available, true);
+
+    // 未作答前严格隐藏原文与参考译文
+    const detailBefore = await invokeRouter(env.router, { method: 'GET', url: '/api/dictee/sessions/course-s9' });
+    assert.equal(detailBefore.status, 200);
+    assert.equal(detailBefore.json.category, 'in_course');
+    assert.equal(detailBefore.json.passage_fr, undefined);
+    assert.equal(detailBefore.json.passage_zh, undefined);
+    assert.ok(detailBefore.json.audio_url);
+
+    // NFD/NFC 音频兼容读取与 206 Range 切片流式传输
+    const rangeRes = await invokeRouter(env.router, {
+      method: 'GET',
+      url: '/api/dictee/sessions/course-s9/audio',
+      headers: { range: 'bytes=0-143' },
+    });
+    assert.equal(rangeRes.status, 206);
+    assert.equal(rangeRes.buffer.length, 144);
+    assert.equal(rangeRes.headers['Content-Range'] || rangeRes.headers['content-range'], `bytes 0-143/${fakeCourseMp3.length}`);
+
+    // 课内听写采用完全相同的批改接口：1) 手写照片批改
+    const fakePhoto = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64');
+    const gradePhoto = await invokeRouter(env.router, {
+      method: 'POST',
+      url: '/api/dictee/sessions/course-s9/submit',
+      headers: { 'Content-Type': 'application/json' },
+      body: { submission_type: 'photo', images: [fakePhoto] },
+    });
+    assert.equal(gradePhoto.status, 200);
+    assert.equal(gradePhoto.json.status, 'graded');
+    assert.equal(gradePhoto.json.category, 'in_course');
+    assert.equal(gradePhoto.json.grade?.sentences?.length, 16);
+    assert.ok(gradePhoto.json.passage_fr.includes('Aujourd’hui, c’est le premier jour des soldes.'));
+
+    // 重置课内听写为盲听状态后，再用键盘完全原文重提交应得 100 分
+    const resetRes = await invokeRouter(env.router, {
+      method: 'POST',
+      url: '/api/dictee/sessions/course-s9/reset',
+      headers: { 'Content-Type': 'application/json' },
+      body: {},
+    });
+    assert.equal(resetRes.status, 200);
+    assert.equal(resetRes.json.status, 'ready');
+    assert.equal(resetRes.json.passage_fr, undefined);
+
+    const rawS9 = env.db.prepare('SELECT passage_fr FROM dictee_sessions WHERE id = ?').get('course-s9');
+    const gradeText = await invokeRouter(env.router, {
+      method: 'POST',
+      url: '/api/dictee/sessions/course-s9/submit',
+      headers: { 'Content-Type': 'application/json' },
+      body: { submission_type: 'text', typed_text: rawS9.passage_fr },
+    });
+    assert.equal(gradeText.status, 200);
+    assert.equal(gradeText.json.status, 'graded');
+    assert.equal(gradeText.json.score, 100);
+    assert.equal(gradeText.json.submission_type, 'text');
+  } finally {
+    env.close();
+    fs.rmSync(courseAudioDir, { recursive: true, force: true });
   }
 });
